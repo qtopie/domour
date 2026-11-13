@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/cloudwego/eino/schema"
 	"github.com/qtopie/domour/internal/app/assistant/shared"
@@ -132,6 +133,9 @@ func (s *AssistantService) Autopilot(ctx context.Context, req shared.MotorAutopi
 	case <-ctx.Done():
 		sub.Unsubscribe()
 		return shared.MotorAutopilotResponse{}, ctx.Err()
+	case <-time.After(5 * time.Minute):
+		sub.Unsubscribe()
+		return shared.MotorAutopilotResponse{}, fmt.Errorf("agent workflow %s timed out waiting for stream completion", workflowID)
 	}
 	sub.Unsubscribe()
 

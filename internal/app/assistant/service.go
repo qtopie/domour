@@ -352,7 +352,7 @@ func (s *AssistantService) routeAndResolveModel(
 			reqTags := mergeUniqueStrings(mm.Require, routeDec.RequiredTags)
 			prefTags := mergeUniqueStrings(routeDec.PreferTags, mm.Prefer)
 
-			if p, m, qErr := domourmodel.DefaultRegistry().QueryBestModel(reqTags, prefTags, mm.Exclude); qErr == nil && p != "" && proxy.IsProviderHealthy(p) {
+			if p, m, qErr := domourmodel.DefaultRegistry().QueryBestModel(reqTags, prefTags, mm.Exclude); qErr == nil && p != "" && !cfg.IsProviderDisabled(p) && proxy.IsProviderHealthy(p) {
 				if provider == "" {
 					provider = p
 				}
@@ -361,7 +361,7 @@ func (s *AssistantService) routeAndResolveModel(
 				}
 			} else if len(routeDec.RequiredTags) > 0 {
 				// Relax strict RequiredTags from router if no model matched in registry
-				if p, m, qErr2 := domourmodel.DefaultRegistry().QueryBestModel(mm.Require, prefTags, mm.Exclude); qErr2 == nil && p != "" && proxy.IsProviderHealthy(p) {
+				if p, m, qErr2 := domourmodel.DefaultRegistry().QueryBestModel(mm.Require, prefTags, mm.Exclude); qErr2 == nil && p != "" && !cfg.IsProviderDisabled(p) && proxy.IsProviderHealthy(p) {
 					if provider == "" {
 						provider = p
 					}

@@ -762,3 +762,18 @@ func (c DomourConfig) IsProviderInUse(provider string) bool {
 
 	return false
 }
+
+// IsProviderDisabled returns true if the provider is explicitly configured with enabled: false.
+func (c DomourConfig) IsProviderDisabled(provider string) bool {
+	p := normalizeProviderKey(provider)
+	if p == "" {
+		return false
+	}
+	if c.Providers != nil {
+		if pc, ok := c.Providers[p]; ok && !pc.Enabled {
+			return true
+		}
+	}
+	return false
+}
+

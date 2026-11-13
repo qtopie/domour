@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/cloudwego/eino/schema"
 	"github.com/qtopie/domour/internal/app/assistant/shared"
@@ -124,6 +125,9 @@ func (s *AssistantService) Copilot(ctx context.Context, req shared.MotorCopilotR
 	case <-ctx.Done():
 		sub.Unsubscribe()
 		return ctx.Err()
+	case <-time.After(5 * time.Minute):
+		sub.Unsubscribe()
+		return fmt.Errorf("agent workflow %s timed out waiting for stream completion", workflowID)
 	}
 	sub.Unsubscribe()
 

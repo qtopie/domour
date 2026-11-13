@@ -85,6 +85,22 @@ func TestGetClientWithOverride_FallbackToEnabledProvider(t *testing.T) {
 	}
 }
 
+// [SPEC-AUTOFB-002B] Primary provider builds ok but fails live readiness check → automatic fallback.
+func TestGetClientWithOverride_PrimaryReadinessFail_FallbackToEnabledProvider(t *testing.T) {
+	cfg := testConfig()
+
+	// fakeBuild has NO failing providers (so build succeeds for all), but only deepseek passes readiness.
+	client, err := resolveWithFallback(context.Background(), "chat", "llamacpp", "gemma-2-2b", cfg,
+		fakeBuild(), fakeReady("deepseek"))
+
+	if err != nil {
+		t.Fatalf("expected fallback success, got: %v", err)
+	}
+	if client.Provider() != "deepseek" {
+		t.Errorf("expected fallback provider deepseek, got %q", client.Provider())
+	}
+}
+
 // [SPEC-AUTOFB-003] Primary unhealthy, fallback candidate fails readiness too → original error returned.
 func TestGetClientWithOverride_AllFallbacksFail(t *testing.T) {
 	cfg := testConfig()

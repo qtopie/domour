@@ -101,13 +101,11 @@ func fallbackCandidates(entry, requestedProvider, requestedModel string, cfg app
 }
 
 // resolveWithFallback tries the candidate list in priority order and returns
-// the first client that builds successfully. Fallback candidates (anything
-// after the primary) must also pass the live readiness probe, since the caller
-// only ever falls back to a provider that is verifiably usable. The primary is
-// returned as-is on a successful build — the caller performs its own IsReady
-// check, so we avoid doubling the live discovery call on the happy path.
+// the first client that builds successfully and passes its live readiness probe.
+// If the primary provider fails either build or readiness check, the gateway
+// transparently falls back to remaining candidates in priority order.
 // If no candidate works, it returns the primary error (from the first
-// candidate's build failure).
+// candidate's failure).
 func resolveWithFallback(ctx context.Context, entry, requestedProvider, requestedModel string, cfg appconfig.DomourConfig, build buildClientFunc, ready readyFunc) (*proxy.Client, error) {
 	candidates := fallbackCandidates(entry, requestedProvider, requestedModel, cfg)
 
@@ -123,16 +121,23 @@ func resolveWithFallback(ctx context.Context, entry, requestedProvider, requeste
 			}
 			continue
 		}
-		if i > 0 {
-			ok, rerr := ready(ctx, cl)
-			if !ok || rerr != nil {
-				verr := rerr
-				if verr == nil {
-					verr = fmt.Errorf("provider %s is not ready", cand.provider)
-				}
-				log.Printf("[Cognitor] Fallback provider %q not ready: %v", cand.provider, verr)
-				continue
+
+		ok, rerr := ready(ctx, cl)
+		if !ok || rerr != nil {
+			verr := rerr
+			if verr == nil {
+				verr = fmt.Errorf("provider %s is not ready", cand.provider)
 			}
+			if i == 0 {
+				primaryErr = verr
+				log.Printf("[Cognitor] Primary provider %q not ready, trying fallbacks: %v", cand.provider, verr)
+			} else {
+				log.Printf("[Cognitor] Fallback provider %q not ready: %v", cand.provider, verr)
+			}
+			continue
+		}
+
+		if i > 0 {
 			log.Printf("[Cognitor] Auto-fallback selected provider=%q model=%q (primary was %q)", cand.provider, cand.model, candidates[0].provider)
 		}
 		return cl, nil

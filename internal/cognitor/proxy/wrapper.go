@@ -105,11 +105,17 @@ func SetProviderHealth(name string, healthy bool, err error) {
 }
 
 // IsProviderHealthy returns whether a provider is healthy.
-// If a provider hasn't been checked yet, it defaults to true.
+// If a provider hasn't been checked yet, it defaults to true only if not explicitly disabled.
 func IsProviderHealthy(name string) bool {
 	statusMu.RLock()
 	defer statusMu.RUnlock()
-	status, exists := statuses[strings.ToLower(strings.TrimSpace(name))]
+	p := strings.ToLower(strings.TrimSpace(name))
+	if domourCfg, err := appconfig.LoadDomourConfig(); err == nil {
+		if domourCfg.IsProviderDisabled(p) {
+			return false
+		}
+	}
+	status, exists := statuses[p]
 	if !exists {
 		return true // Default to healthy until checked
 	}
