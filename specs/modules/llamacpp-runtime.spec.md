@@ -200,6 +200,37 @@ domour llamacpp forward --prompt="The sky is [MASK]" --markers=3 [--model=/path/
 - **Then** CGo resolves standard macOS include paths (e.g. `/opt/homebrew/include`, `/usr/local/include`) and links against Apple frameworks (`-framework Metal -framework Foundation -framework Accelerate -lllama`), completely isolated from Linux-specific paths.
 - **Mapped Test:** `ark/infra/llamacpp/platform_test.go:TestCGo_PlatformBuildDirectives`
 
+---
+
+### Feature: Upstream v1.0.0 SemVer & Clean CGo Toolchain
+
+#### Scenario 9: [SPEC-LLAMA-009] Upstream llama.cpp v1.0.0 SemVer baseline compatibility and clean unprivileged CGo builds
+- **Given** the `ark/infra/llamacpp` in-tree CGo bridge and runner directives
+- **When** targeting upstream `llama.cpp` `v1.0.0` (SemVer baseline)
+- **Then** `runner_cgo_linux.go` contains clean CGo include and library directives without privileged or inaccessible paths (e.g., `/root/*`), resolves `llama.h` and `libllama.so` from the standard build paths, and maintains 100% ABI compatibility with `v1.0.0` APIs (`llama_backend_init`, `llama_model_load_from_file`, `llama_get_memory`, `llama_memory_clear`, `llama_vocab`).
+- **Mapped Test:** `ark/infra/llamacpp/platform_test.go:TestCGo_V1CleanDirectives`
+
+---
+
+### Feature: Context Batch Sizing & Chunked Prompt Evaluation
+
+#### Scenario 10: [SPEC-LLAMA-010] Context batch sizing and chunked prompt prefill
+- **Given** an initialized llama.cpp runtime context and an input prompt of arbitrary length (including sequences exceeding `n_batch`)
+- **When** prompt prefill or forward evaluation (`ForwardLogits`, `Generate`, `ChatStream`) is performed
+- **Then** the runtime initializes context parameters with `n_batch` defaulting up to 2048 (bounded by `n_ctx`) and `n_ubatch` up to 512, chunks sequence evaluation into slices of at most `llama_n_batch(ctx)`, and retrieves terminal logits via relative index `-1`, strictly avoiding `GGML_ASSERT(n_tokens_all <= cparams.n_batch)` aborts.
+- **Mapped Test:** `ark/infra/llamacpp/platform_test.go:TestChunkedPromptEvaluation`
+
+---
+
+### Feature: Gemma 4 Canonical Chat Template & Thought Channel Filtering
+
+#### Scenario 11: [SPEC-LLAMA-011] Gemma 4 chat template auto-detection and thought channel stripping
+- **Given** a loaded GGUF model whose `general.architecture` metadata or model identifier is `gemma4`
+- **When** `Chat` or `ChatStream` formats conversation messages and emits assistant output
+- **Then** the engine formats turns using the Google Gemma 4 canonical turn template (`<|turn>system\n...<turn|>\n`, `<|turn>user\n...<turn|>\n`, `<|turn>model\n`) with stop tokens (`<turn|>`, `<|turn>`, `<eos>`), and cleanly strips `<|channel>thought...<channel|>` blocks in both synchronous and streaming modes without leaking partial tag fragments across chunk boundaries.
+- **Mapped Test:** `ark/infra/llamacpp/chat_test.go:TestGemma4ChatTemplateAndChannelFilter`
+
+
 
 ---
 

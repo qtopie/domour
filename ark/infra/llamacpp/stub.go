@@ -112,6 +112,14 @@ func (s *stubRunner) GetEOS() int32 {
 	return 2
 }
 
+func (s *stubRunner) IsEOG(token int32) bool {
+	return token == 2
+}
+
+func (s *stubRunner) Arch() string {
+	return ""
+}
+
 func (s *stubRunner) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

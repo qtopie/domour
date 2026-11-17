@@ -34,15 +34,18 @@ domour_llama_t* domour_llama_load(const char* model_path, uint32_t n_ctx, int32_
     struct llama_context_params cparams = llama_context_default_params();
     if (n_ctx > 0) {
         cparams.n_ctx = n_ctx;
-    } else {
-        cparams.n_ctx = 2048;
     }
     if (n_threads > 0) {
         cparams.n_threads = n_threads;
     }
     cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
-    cparams.n_batch = 256;
-    cparams.n_ubatch = 256;
+    // Dynamically harmonize batch limits with context size without arbitrary hardcoding
+    if (cparams.n_batch > cparams.n_ctx) {
+        cparams.n_batch = cparams.n_ctx;
+    }
+    if (cparams.n_ubatch > cparams.n_batch) {
+        cparams.n_ubatch = cparams.n_batch;
+    }
 
     struct llama_context * ctx = llama_init_from_model(model, cparams);
     if (!ctx) {
@@ -108,36 +111,60 @@ int32_t domour_llama_get_eot(domour_llama_t* dl) {
     return (int32_t)llama_vocab_eot(dl->vocab);
 }
 
+bool domour_llama_is_eog(domour_llama_t* dl, int32_t token) {
+    if (!dl || !dl->vocab || token < 0) return false;
+    return llama_vocab_is_eog(dl->vocab, (llama_token)token);
+}
+
+int32_t domour_llama_get_arch(domour_llama_t* dl, char* buf, int32_t max_len) {
+    if (!dl || !dl->model || !buf || max_len <= 0) return -1;
+    return llama_model_meta_val_str(dl->model, "general.architecture", buf, (size_t)max_len);
+}
+
 int32_t domour_llama_forward(domour_llama_t* dl, const int32_t* tokens, int32_t n_tokens, const int32_t* marker_indices, int32_t n_markers) {
     if (!dl || !dl->ctx || n_tokens <= 0) return -1;
 
-    struct llama_batch batch = llama_batch_init(n_tokens, 0, 1);
-    batch.n_tokens = n_tokens;
-    for (int32_t i = 0; i < n_tokens; i++) {
-        batch.token[i] = (llama_token)tokens[i];
-        batch.pos[i] = i;
-        batch.n_seq_id[i] = 1;
-        batch.seq_id[i][0] = 0;
-        batch.logits[i] = 0;
+    // Dynamically query batch size from the runtime context, avoiding hardcoded assumptions
+    uint32_t max_batch = llama_n_batch(dl->ctx);
+    if (max_batch == 0) {
+        max_batch = 512;
     }
 
-    if (n_markers > 0 && marker_indices) {
-        for (int32_t m = 0; m < n_markers; m++) {
-            int32_t idx = marker_indices[m];
-            if (idx >= 0 && idx < n_tokens) {
-                batch.logits[idx] = 1;
+    // Evaluate in sequential chunks of at most max_batch
+    for (int32_t i = 0; i < n_tokens; i += (int32_t)max_batch) {
+        int32_t n_eval = (n_tokens - i) > (int32_t)max_batch ? (int32_t)max_batch : (n_tokens - i);
+        struct llama_batch batch = llama_batch_init(n_eval, 0, 1);
+        batch.n_tokens = n_eval;
+
+        for (int32_t j = 0; j < n_eval; j++) {
+            int32_t global_idx = i + j;
+            batch.token[j] = (llama_token)tokens[global_idx];
+            batch.pos[j] = (llama_pos)global_idx;
+            batch.n_seq_id[j] = 1;
+            batch.seq_id[j][0] = 0;
+            batch.logits[j] = 0;
+
+            if (n_markers > 0 && marker_indices) {
+                for (int32_t m = 0; m < n_markers; m++) {
+                    if (marker_indices[m] == global_idx) {
+                        batch.logits[j] = 1;
+                        break;
+                    }
+                }
+            } else if (global_idx == n_tokens - 1) {
+                batch.logits[j] = 1;
             }
         }
-    } else {
-        batch.logits[n_tokens - 1] = 1;
+
+        int32_t ret = llama_decode(dl->ctx, batch);
+        llama_batch_free(batch);
+        if (ret != 0) {
+            fprintf(stderr, "DOMOUR_DEBUG: llama_decode forward failed in chunk [%d..%d) with ret = %d\n", i, i + n_eval, ret);
+            return ret;
+        }
     }
 
-    int32_t ret = llama_decode(dl->ctx, batch);
-    if (ret != 0) {
-        fprintf(stderr, "DOMOUR_DEBUG: llama_decode forward failed with ret = %d\n", ret);
-    }
-    llama_batch_free(batch);
-    return ret;
+    return 0;
 }
 
 int32_t domour_llama_decode_step(domour_llama_t* dl, int32_t token, int32_t pos) {

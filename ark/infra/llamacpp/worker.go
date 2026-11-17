@@ -182,7 +182,7 @@ func (w *worker) handleGenerate(job inferenceJob) {
 			break
 		}
 
-		if eosToken >= 0 && nextToken == eosToken {
+		if (eosToken >= 0 && nextToken == eosToken) || w.runner.IsEOG(nextToken) {
 			finishReason = "stop"
 			break
 		}

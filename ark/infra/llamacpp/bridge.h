@@ -24,6 +24,8 @@ int32_t domour_llama_token_to_piece(domour_llama_t* dl, int32_t token, char* buf
 int32_t domour_llama_get_vocab_size(domour_llama_t* dl);
 int32_t domour_llama_get_eos(domour_llama_t* dl);
 int32_t domour_llama_get_eot(domour_llama_t* dl);
+bool domour_llama_is_eog(domour_llama_t* dl, int32_t token);
+int32_t domour_llama_get_arch(domour_llama_t* dl, char* buf, int32_t max_len);
 
 // Forward pass & logits extraction
 int32_t domour_llama_forward(domour_llama_t* dl, const int32_t* tokens, int32_t n_tokens, const int32_t* marker_indices, int32_t n_markers);

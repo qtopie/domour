@@ -9,5 +9,7 @@ type modelRunner interface {
 	ClearKV() error
 	TokenToPiece(token int32) (string, error)
 	GetEOS() int32
+	IsEOG(token int32) bool
+	Arch() string
 	Close() error
 }

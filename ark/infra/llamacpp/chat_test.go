@@ -1,6 +1,7 @@
 package llamacpp
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -85,5 +86,68 @@ func TestStopDetector_FalseAlarmPrefix(t *testing.T) {
 	rem := detector.FlushRemaining()
 	if rem != "" {
 		t.Errorf("expected empty remainder, got %q", rem)
+	}
+}
+
+func TestGemma4ChatTemplateAndChannelFilter(t *testing.T) {
+	msgs := []ChatMessage{
+		{Role: "system", Content: "You are a helpful assistant."},
+		{Role: "user", Content: "Hi"},
+		{Role: "assistant", Content: "Hello!"},
+		{Role: "user", Content: "2+3=?"},
+	}
+
+	gemmaPrompt := FormatGemma4(msgs)
+	expected := "<|turn>system\nYou are a helpful assistant.<turn|>\n" +
+		"<|turn>user\nHi<turn|>\n" +
+		"<|turn>model\nHello!<turn|>\n" +
+		"<|turn>user\n2+3=?<turn|>\n" +
+		"<|turn>model\n"
+	if gemmaPrompt != expected {
+		t.Errorf("FormatGemma4 mismatch:\ngot:\n%q\nwant:\n%q", gemmaPrompt, expected)
+	}
+
+	// Auto-detection by arch or model path
+	prompt, stops := FormatChatForModel("gemma4", msgs)
+	if prompt != expected {
+		t.Errorf("FormatChatForModel('gemma4') did not use Gemma 4 template")
+	}
+	hasTurnStop := false
+	for _, s := range stops {
+		if s == "<turn|>" {
+			hasTurnStop = true
+			break
+		}
+	}
+	if !hasTurnStop {
+		t.Errorf("expected <turn|> in stops for gemma4, got %v", stops)
+	}
+
+	// Fallback to ChatML for other architectures
+	qwenPrompt, _ := FormatChatForModel("qwen2", msgs)
+	if qwenPrompt != FormatChatML(msgs) {
+		t.Errorf("expected FormatChatML fallback for qwen2")
+	}
+
+	// Batch channel stripping
+	raw := "<|channel>thought\nLet me think...\n<channel|>The answer is 5."
+	if clean := StripChannelBlocks(raw); clean != "The answer is 5." {
+		t.Errorf("StripChannelBlocks mismatch: got %q", clean)
+	}
+
+	// Streaming channel filtering across arbitrary 2-byte chunk splits
+	filter := NewChannelStreamFilter()
+	streamInput := "<|channel>thought\nstep 1\nstep 2\n<channel|>Final answer: 42"
+	var got strings.Builder
+	for i := 0; i < len(streamInput); i += 2 {
+		end := i + 2
+		if end > len(streamInput) {
+			end = len(streamInput)
+		}
+		got.WriteString(filter.Process(streamInput[i:end]))
+	}
+	got.WriteString(filter.Flush())
+	if got.String() != "Final answer: 42" {
+		t.Errorf("ChannelStreamFilter mismatch: got %q, want %q", got.String(), "Final answer: 42")
 	}
 }

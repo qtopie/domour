@@ -7,6 +7,7 @@ import (
 
 type defaultEngine struct {
 	cfg    Config
+	arch   string
 	worker *worker
 	mu     sync.RWMutex
 	closed bool
@@ -19,9 +20,15 @@ func NewEngine(cfg Config) (Engine, error) {
 		return nil, err
 	}
 
+	arch := runner.Arch()
+	if arch == "" {
+		arch = cfg.ModelPath
+	}
+
 	w := newWorker(runner, 64)
 	return &defaultEngine{
 		cfg:    cfg,
+		arch:   arch,
 		worker: w,
 	}, nil
 }
@@ -111,9 +118,9 @@ func (e *defaultEngine) Chat(ctx context.Context, req ChatRequest) (*ChatRespons
 	if len(req.Messages) == 0 {
 		return nil, ErrEmptyInput
 	}
-	prompt := FormatChatML(req.Messages)
+	prompt, defaultStops := FormatChatForModel(e.arch, req.Messages)
 	stops := append([]string{}, req.Stop...)
-	stops = append(stops, DefaultChatStops...)
+	stops = append(stops, defaultStops...)
 
 	genResp, err := e.Generate(ctx, GenerateRequest{
 		Prompt:      prompt,
@@ -126,10 +133,15 @@ func (e *defaultEngine) Chat(ctx context.Context, req ChatRequest) (*ChatRespons
 		return nil, err
 	}
 
+	content := genResp.Content
+	if IsGemma4Model(e.arch) {
+		content = StripChannelBlocks(content)
+	}
+
 	return &ChatResponse{
 		Message: ChatMessage{
 			Role:    "assistant",
-			Content: genResp.Content,
+			Content: content,
 		},
 		PromptTokens:     genResp.PromptTokens,
 		CompletionTokens: genResp.CompletionTokens,
@@ -141,17 +153,47 @@ func (e *defaultEngine) ChatStream(ctx context.Context, req ChatRequest) (<-chan
 	if len(req.Messages) == 0 {
 		return nil, ErrEmptyInput
 	}
-	prompt := FormatChatML(req.Messages)
+	prompt, defaultStops := FormatChatForModel(e.arch, req.Messages)
 	stops := append([]string{}, req.Stop...)
-	stops = append(stops, DefaultChatStops...)
+	stops = append(stops, defaultStops...)
 
-	return e.Stream(ctx, GenerateRequest{
+	rawCh, err := e.Stream(ctx, GenerateRequest{
 		Prompt:      prompt,
 		MaxTokens:   req.MaxTokens,
 		Temperature: req.Temperature,
 		TopP:        req.TopP,
 		Stop:        stops,
 	})
+	if err != nil || !IsGemma4Model(e.arch) {
+		return rawCh, err
+	}
+
+	filteredCh := make(chan TokenChunk, 32)
+	go func() {
+		defer close(filteredCh)
+		filter := NewChannelStreamFilter()
+		for chunk := range rawCh {
+			if chunk.Err != nil {
+				filteredCh <- chunk
+				return
+			}
+			if chunk.Text != "" {
+				chunk.Text = filter.Process(chunk.Text)
+			}
+			if chunk.Done {
+				if rem := filter.Flush(); rem != "" {
+					chunk.Text += rem
+				}
+				filteredCh <- chunk
+				return
+			}
+			if chunk.Text != "" {
+				filteredCh <- chunk
+			}
+		}
+	}()
+
+	return filteredCh, nil
 }
 
 func (e *defaultEngine) IsReady() bool {

@@ -3,8 +3,8 @@
 package llamacpp
 
 /*
-#cgo CFLAGS: -I/usr/local/include -I/usr/include -I/home/qtopierw/workspace/spacemit/llama.cpp/include -I/home/qtopierw/workspace/spacemit/llama.cpp/ggml/include -I/root/llama-installed/include -I/root/llama.cpp/include -I/root/llama.cpp/ggml/include
-#cgo LDFLAGS: -L/usr/local/lib -L/usr/lib -L/home/qtopierw/workspace/spacemit/llama.cpp/build-x86/bin -L/root/llama-installed/lib -lllama -Wl,-rpath,/home/qtopierw/workspace/spacemit/llama.cpp/build-x86/bin -Wl,-rpath,/root/llama-installed/lib
+#cgo CFLAGS: -I/usr/local/include -I/usr/include -I/home/qtopierw/workspace/spacemit/llama.cpp/include -I/home/qtopierw/workspace/spacemit/llama.cpp/ggml/include
+#cgo LDFLAGS: -L/usr/local/lib -L/usr/lib -L/home/qtopierw/workspace/spacemit/llama.cpp/build-x86/bin -lllama -Wl,-rpath,/home/qtopierw/workspace/spacemit/llama.cpp/build-x86/bin
 #include "bridge.h"
 #include <stdlib.h>
 */
@@ -18,6 +18,7 @@ import (
 type cgoRunner struct {
 	handle *C.domour_llama_t
 	vocab  int32
+	arch   string
 	kvPos  int32
 	mu     sync.Mutex
 	closed bool
@@ -40,10 +41,16 @@ func newModelRunner(cfg Config) (modelRunner, error) {
 	}
 
 	vocabSize := int32(C.domour_llama_get_vocab_size(handle))
+	var archBuf [64]byte
+	arch := ""
+	if n := C.domour_llama_get_arch(handle, (*C.char)(unsafe.Pointer(&archBuf[0])), C.int32_t(len(archBuf))); n > 0 {
+		arch = string(archBuf[:n])
+	}
 
 	return &cgoRunner{
 		handle: handle,
 		vocab:  vocabSize,
+		arch:   arch,
 	}, nil
 }
 
@@ -153,7 +160,7 @@ func (c *cgoRunner) SampleNext(tokens []int32, temp float32) (int32, string, err
 			return 0, "", fmt.Errorf("llamacpp: decode forward failed with code %d", int(res))
 		}
 		c.kvPos = int32(nTokens)
-		logitsPtr = C.domour_llama_get_logits(c.handle, C.int32_t(lastIdx))
+		logitsPtr = C.domour_llama_get_logits(c.handle, -1)
 	} else {
 		// Incremental step: decode only the last token at position c.kvPos
 		lastToken := tokens[nTokens-1]
@@ -162,8 +169,8 @@ func (c *cgoRunner) SampleNext(tokens []int32, temp float32) (int32, string, err
 			return 0, "", fmt.Errorf("llamacpp: decode step failed with code %d", int(res))
 		}
 		c.kvPos++
-		// Logits for single-token batch is at index 0
-		logitsPtr = C.domour_llama_get_logits(c.handle, 0)
+		// Logits for single-token batch is at index -1
+		logitsPtr = C.domour_llama_get_logits(c.handle, -1)
 	}
 
 	if logitsPtr == nil {
@@ -240,6 +247,19 @@ func (c *cgoRunner) GetEOS() int32 {
 		return -1
 	}
 	return int32(C.domour_llama_get_eos(c.handle))
+}
+
+func (c *cgoRunner) IsEOG(token int32) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed || c.handle == nil {
+		return false
+	}
+	return bool(C.domour_llama_is_eog(c.handle, C.int32_t(token)))
+}
+
+func (c *cgoRunner) Arch() string {
+	return c.arch
 }
 
 func (c *cgoRunner) Close() error {

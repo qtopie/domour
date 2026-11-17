@@ -44,16 +44,16 @@ func TestAntigravity_MacOSPathsDiscovery(t *testing.T) {
 		}
 	}()
 
-	// Test FindIDEExecutable discovers the macOS binary
+	// Test FindIDEExecutable discovers the macOS binary (either real /Applications or mock ~/Applications)
 	idePath, ok := antigravity.FindIDEExecutableForOS("darwin")
-	if !ok || idePath != mockMacOSBin {
-		t.Errorf("FindIDEExecutableForOS(\"darwin\") on macOS = (%q, %v), want (%q, true)", idePath, ok, mockMacOSBin)
+	if !ok || (idePath != mockMacOSBin && idePath != "/Applications/Antigravity.app/Contents/MacOS/Antigravity") {
+		t.Errorf("FindIDEExecutableForOS(\"darwin\") on macOS = (%q, %v), want (%q or %q, true)", idePath, ok, mockMacOSBin, "/Applications/Antigravity.app/Contents/MacOS/Antigravity")
 	}
 
 	// Test FindAgentAPI discovers the language_server in the app bundle
 	lsPath, isSubcmd, ok := antigravity.FindAgentAPIForOS("darwin")
-	if !ok || !isSubcmd || lsPath != mockLSBin {
-		t.Errorf("FindAgentAPIForOS(\"darwin\") on macOS = (%q, isSubcmd=%v, ok=%v), want (%q, isSubcmd=true, ok=true)", lsPath, isSubcmd, ok, mockLSBin)
+	if !ok || !isSubcmd || (lsPath != mockLSBin && lsPath != "/Applications/Antigravity.app/Contents/Resources/app/resources/bin/language_server") {
+		t.Errorf("FindAgentAPIForOS(\"darwin\") on macOS = (%q, isSubcmd=%v, ok=%v), want (%q or %q, isSubcmd=true, ok=true)", lsPath, isSubcmd, ok, mockLSBin, "/Applications/Antigravity.app/Contents/Resources/app/resources/bin/language_server")
 	}
 }
 

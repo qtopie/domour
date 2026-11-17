@@ -133,8 +133,9 @@ func (m *Manager) loadMCPServers(ctx context.Context) error {
 		return fmt.Errorf("load config for mcp servers: %w", err)
 	}
 
-	if cfg.MCPServers == nil {
-		cfg.MCPServers = make(map[string]config.MCPServerConfig)
+	mergedServers := make(map[string]config.MCPServerConfig, len(cfg.MCPServers))
+	for name, sCfg := range cfg.MCPServers {
+		mergedServers[name] = sCfg
 	}
 
 	// 1. Load user-level MCP configs: ~/.domour/mcp_config.json (and fallback to mcp.json)
@@ -144,7 +145,7 @@ func (m *Manager) loadMCPServers(ctx context.Context) error {
 	}
 	for _, mcpPath := range userMcpPaths {
 		if data, err := os.ReadFile(mcpPath); err == nil {
-			loadMCPServerMap(data, cfg.MCPServers)
+			loadMCPServerMap(data, mergedServers)
 		}
 	}
 
@@ -152,7 +153,7 @@ func (m *Manager) loadMCPServers(ctx context.Context) error {
 	if cwd, err := os.Getwd(); err == nil && cwd != "" {
 		projMcpPath := filepath.Join(cwd, ".agents", "mcp_config.json")
 		if data, err := os.ReadFile(projMcpPath); err == nil {
-			loadMCPServerMap(data, cfg.MCPServers)
+			loadMCPServerMap(data, mergedServers)
 		}
 	}
 
@@ -179,8 +180,8 @@ func (m *Manager) loadMCPServers(ctx context.Context) error {
 					}
 					serverName := strings.TrimSuffix(entry.Name(), filepath.Ext(entry.Name()))
 					// Only register if not overridden in inline config / mcp_config.json
-					if _, exists := cfg.MCPServers[serverName]; !exists {
-						cfg.MCPServers[serverName] = serverCfg
+					if _, exists := mergedServers[serverName]; !exists {
+						mergedServers[serverName] = serverCfg
 					}
 				}
 			}
@@ -188,7 +189,7 @@ func (m *Manager) loadMCPServers(ctx context.Context) error {
 	}
 
 	// 2. Initialize each server
-	for serverName, serverCfg := range cfg.MCPServers {
+	for serverName, serverCfg := range mergedServers {
 		var client mcp.Client
 		switch serverCfg.Type {
 		case "stdio":

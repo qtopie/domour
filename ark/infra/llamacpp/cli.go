@@ -1,12 +1,14 @@
 package llamacpp
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -229,32 +231,44 @@ func runChatCLI(args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("chat", flag.ContinueOnError)
 	fs.SetOutput(out)
 
-	prompt := fs.String("prompt", "", "User message text")
+	prompt := fs.String("prompt", "", "User message text (leave empty for interactive conversation)")
 	systemPrompt := fs.String("system", "You are a helpful assistant.", "System prompt")
-	modelPath := fs.String("model", "", "Path to model GGUF (optional for stub)")
-	maxTokens := fs.Int("tokens", 64, "Max tokens to generate")
+	modelPath := fs.String("model", "", "Path to model GGUF (optional, defaults to local model or stub)")
+	maxTokens := fs.Int("tokens", 512, "Max tokens to generate per turn")
 	temp := fs.Float64("temp", 0.7, "Sampling temperature")
-	nCtx := fs.Int("ctx", 2048, "Context window size")
+	nCtx := fs.Int("ctx", 4096, "Context window size")
 
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 
-	if strings.TrimSpace(*prompt) == "" {
-		return fmt.Errorf("--prompt is required")
+	actualModelPath := *modelPath
+	if actualModelPath == "" {
+		if envModel := os.Getenv("DOMOUR_MODEL_PATH"); envModel != "" {
+			actualModelPath = envModel
+		} else if home, err := os.UserHomeDir(); err == nil && home != "" {
+			defaultGemma := filepath.Join(home, ".cosmos-star", "data", "llamacpp", "models", "google_gemma-4-26B-A4B-it-Q4_K_M.gguf")
+			if _, err := os.Stat(defaultGemma); err == nil {
+				actualModelPath = defaultGemma
+			}
+		}
 	}
 
 	engine, err := NewEngine(Config{
-		ModelPath: *modelPath,
+		ModelPath: actualModelPath,
 		NCtx:      uint32(*nCtx),
-		UseStub:   *modelPath == "",
+		UseStub:   actualModelPath == "",
 	})
 	if err != nil {
 		return err
 	}
 	defer func() { _ = engine.Close() }()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	if strings.TrimSpace(*prompt) == "" {
+		return runInteractiveChatREPL(engine, actualModelPath, *systemPrompt, *maxTokens, float32(*temp), out)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
 	resp, err := engine.Chat(ctx, ChatRequest{
@@ -273,3 +287,78 @@ func runChatCLI(args []string, out io.Writer) error {
 	enc.SetIndent("", "  ")
 	return enc.Encode(resp)
 }
+
+func runInteractiveChatREPL(engine Engine, modelName, systemPrompt string, maxTokens int, temp float32, out io.Writer) error {
+	displayName := modelName
+	if displayName == "" {
+		displayName = "pure-go stub"
+	}
+	fmt.Fprintln(out, "=========================================================")
+	fmt.Fprintf(out, " Domour LlamaCpp 实时交互对话控制台 (Interactive REPL)\n")
+	fmt.Fprintf(out, " 当前模型: %s\n", displayName)
+	fmt.Fprintln(out, " 提示: 输入消息后回车发送，输入 'exit' 或 'quit' 退出")
+	fmt.Fprintln(out, "       输入 '/clear' 清空上下文历史")
+	fmt.Fprintln(out, "=========================================================")
+	fmt.Fprintln(out, "")
+
+	scanner := bufio.NewScanner(os.Stdin)
+	var history []ChatMessage
+	if systemPrompt != "" {
+		history = append(history, ChatMessage{Role: "system", Content: systemPrompt})
+	}
+
+	for {
+		fmt.Fprint(out, "user> ")
+		if !scanner.Scan() {
+			break
+		}
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		if line == "exit" || line == "quit" {
+			fmt.Fprintln(out, "再见！")
+			break
+		}
+		if line == "/clear" {
+			history = nil
+			if systemPrompt != "" {
+				history = append(history, ChatMessage{Role: "system", Content: systemPrompt})
+			}
+			fmt.Fprintln(out, "[上下文已清空]")
+			continue
+		}
+
+		history = append(history, ChatMessage{Role: "user", Content: line})
+		fmt.Fprint(out, "assistant> ")
+
+		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+		stream, err := engine.ChatStream(ctx, ChatRequest{
+			Messages:    history,
+			MaxTokens:   maxTokens,
+			Temperature: temp,
+		})
+		if err != nil {
+			cancel()
+			fmt.Fprintf(out, "\n[错误]: %v\n\n", err)
+			continue
+		}
+
+		var fullReply strings.Builder
+		for chunk := range stream {
+			if chunk.Err != nil {
+				fmt.Fprintf(out, "\n[流式错误]: %v\n", chunk.Err)
+				break
+			}
+			fmt.Fprint(out, chunk.Text)
+			fullReply.WriteString(chunk.Text)
+		}
+		cancel()
+		fmt.Fprintln(out)
+		fmt.Fprintln(out)
+
+		history = append(history, ChatMessage{Role: "assistant", Content: fullReply.String()})
+	}
+	return nil
+}
+
