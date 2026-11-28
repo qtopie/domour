@@ -3,17 +3,21 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/cloudwego/eino/schema"
+	"github.com/qtopie/domour/ark/spi/cognition"
 	"github.com/qtopie/domour/internal/app/assistant/shared"
 	"github.com/qtopie/domour/internal/bionic/tool"
 	"github.com/qtopie/domour/internal/cognitor/proxy"
+	"github.com/qtopie/domour/internal/config"
 	"github.com/qtopie/domour/internal/infra/eventbus"
 	providerruntime "github.com/qtopie/domour/internal/infra/llm/runtime"
 )
@@ -49,12 +53,15 @@ var orchLog = slog.Default().With(slog.String("component", "LocalOrchestrator"))
 
 // LocalOrchestrator implements the AgentOrchestrator interface locally in memory.
 type LocalOrchestrator struct {
-	cognitor CognitorClient
-	executor ExecutorClient
-	eb       eventbus.EventBus
-	mu       sync.RWMutex
-	states   map[string]*WorkflowState
-	doneChan map[string]chan struct{}
+	cognitor        CognitorClient
+	executor        ExecutorClient
+	eb              eventbus.EventBus
+	mu              sync.RWMutex
+	states          map[string]*WorkflowState
+	doneChan        map[string]chan struct{}
+	cancels         map[string]context.CancelFunc
+	policies        map[cognition.ExecutionMode]cognition.ModeExecutionPolicy
+	episodeRecorder func(ctx context.Context, ep cognition.Episode)
 }
 
 // NewLocalOrchestrator creates a new local in-process orchestrator.
@@ -65,7 +72,48 @@ func NewLocalOrchestrator(cognitor CognitorClient, executor ExecutorClient, eb e
 		eb:       eb,
 		states:   make(map[string]*WorkflowState),
 		doneChan: make(map[string]chan struct{}),
+		cancels:  make(map[string]context.CancelFunc),
+		policies: make(map[cognition.ExecutionMode]cognition.ModeExecutionPolicy),
 	}
+}
+
+// SetExecutionPolicies configures runtime mode execution policies (overridable by config/request).
+func (o *LocalOrchestrator) SetExecutionPolicies(policies map[cognition.ExecutionMode]cognition.ModeExecutionPolicy) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.policies = make(map[cognition.ExecutionMode]cognition.ModeExecutionPolicy, len(policies))
+	for k, v := range policies {
+		o.policies[k] = v
+	}
+}
+
+// SetEpisodeRecorder registers an optional callback for recording tool self-correction episodes.
+func (o *LocalOrchestrator) SetEpisodeRecorder(fn func(ctx context.Context, ep cognition.Episode)) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.episodeRecorder = fn
+}
+
+func (o *LocalOrchestrator) effectivePolicy(stage string, reqOverride *cognition.ModeExecutionPolicy, toolTimeoutSec float64) cognition.ModeExecutionPolicy {
+	o.mu.RLock()
+	rtPolicies := make(map[cognition.ExecutionMode]cognition.ModeExecutionPolicy, len(o.policies))
+	for k, v := range o.policies {
+		rtPolicies[k] = v
+	}
+	o.mu.RUnlock()
+	cfg, _ := config.LoadDomourConfig()
+	return ResolveModeExecutionPolicy(stage, reqOverride, cfg.ExecutionPolicies, rtPolicies, toolTimeoutSec)
+}
+
+// CancelWorkflow cancels a running workflow and propagates cancellation to active tool executions.
+func (o *LocalOrchestrator) CancelWorkflow(workflowID string) error {
+	o.mu.RLock()
+	cancel, ok := o.cancels[workflowID]
+	o.mu.RUnlock()
+	if ok && cancel != nil {
+		cancel()
+	}
+	return nil
 }
 
 func (o *LocalOrchestrator) EventBus() eventbus.EventBus {
@@ -102,10 +150,27 @@ func (o *LocalOrchestrator) StartWorkflow(ctx context.Context, workflowID string
 	if rmeta.SessionID == "" && wfInput.SessionID != "" {
 		rmeta.SessionID = wfInput.SessionID
 	}
-	wfCtx := providerruntime.WithRequestMetadata(context.WithoutCancel(ctx), rmeta)
+	wfBase := providerruntime.WithRequestMetadata(context.WithoutCancel(ctx), rmeta)
+	policy := o.effectivePolicy(wfInput.Stage, wfInput.Policy, 0)
+	var wfCtx context.Context
+	var wfCancel context.CancelFunc
+	if policy.WorkflowTimeout > 0 {
+		wfCtx, wfCancel = context.WithTimeout(wfBase, policy.WorkflowTimeout)
+	} else {
+		wfCtx, wfCancel = context.WithCancel(wfBase)
+	}
+	o.mu.Lock()
+	o.cancels[workflowID] = wfCancel
+	o.mu.Unlock()
 
 	go func() {
-		defer close(done)
+		defer func() {
+			wfCancel()
+			o.mu.Lock()
+			delete(o.cancels, workflowID)
+			o.mu.Unlock()
+			close(done)
+		}()
 		res, err := o.runReasoningLoop(wfCtx, workflowID, wfInput)
 
 		o.mu.Lock()
@@ -395,6 +460,11 @@ func (o *LocalOrchestrator) runReActLoop(ctx context.Context, workflowID string,
 	bindActiveTools(tools)
 
 	const maxLoops = 25
+	sameToolTimeouts := make(map[string]int)
+	consecutiveToolErrors := 0
+	breakerTriggered := false
+	breakerReason := ""
+
 	for loop := 0; loop < maxLoops; loop++ {
 		if o.executor != nil {
 			if toolMgr := o.executor.ToolManager(); toolMgr != nil {
@@ -524,14 +594,92 @@ func (o *LocalOrchestrator) runReActLoop(ctx context.Context, workflowID string,
 					Input:  args,
 				}
 				var res tool.Result
+				var toolTimeoutSec float64
+				if rawT, ok := args["timeout"]; ok {
+					switch tv := rawT.(type) {
+					case float64:
+						toolTimeoutSec = tv
+					case int:
+						toolTimeoutSec = float64(tv)
+					case string:
+						if parsed, pErr := strconv.ParseFloat(strings.TrimSpace(tv), 64); pErr == nil {
+							toolTimeoutSec = parsed
+						}
+					}
+				}
+				toolPolicy := o.effectivePolicy(input.Stage, input.Policy, toolTimeoutSec)
+				toolCtx := tool.WithCLIWatchdogTimeouts(ctx, toolPolicy.ToolIdleTimeout, toolPolicy.ToolHardTimeout)
+				var toolCancel context.CancelFunc
+				if toolPolicy.ToolHardTimeout > 0 {
+					toolCtx, toolCancel = context.WithTimeout(toolCtx, toolPolicy.ToolHardTimeout)
+				}
+
 				if o.executor != nil {
-					res, err = o.executor.Execute(ctx, cmd)
+					res, err = o.executor.Execute(toolCtx, cmd)
 				} else {
 					err = fmt.Errorf("executor client unavailable")
 				}
+				if toolCancel != nil {
+					toolCancel()
+				}
+
 				if err != nil {
-					observation = fmt.Sprintf("Tool execution failed: %v", err)
+					if ctx.Err() != nil {
+						return nil, ctx.Err()
+					}
+					var wErr *tool.WatchdogTimeoutError
+					isWatchdog := errors.As(err, &wErr) || errors.Is(err, context.DeadlineExceeded)
+					if isWatchdog {
+						sameToolTimeouts[originalName]++
+						consecutiveToolErrors++
+						reason := "timeout"
+						partial := ""
+						elapsed := time.Since(startTime)
+						if wErr != nil {
+							reason = wErr.Reason
+							partial = strings.TrimSpace(wErr.PartialOutput)
+							elapsed = wErr.Elapsed
+						}
+						observation = fmt.Sprintf(
+							"[Cerebellum Watchdog] Tool %q was interrupted (%s after %s) to protect responsiveness.\n"+
+								"Partial output: %q\n"+
+								"Self-correction hint: This command/tool stalled or blocked (e.g. a CLI subcommand without flags like 'cosmos-star version' may start a daemon instead of printing version). Do NOT repeat the exact same blocking call; switch to a non-blocking flag (e.g. '--version'), a shorter command, or a built-in diagnostic tool.",
+							originalName, reason, elapsed.Round(time.Millisecond), partial,
+						)
+						o.mu.RLock()
+						rec := o.episodeRecorder
+						o.mu.RUnlock()
+						if rec != nil {
+							rec(ctx, cognition.Episode{
+								ID:        fmt.Sprintf("ep-%s-%d", workflowID, time.Now().UnixNano()),
+								SessionID: input.SessionID,
+								Category:  "tool_self_correction",
+								Summary:   fmt.Sprintf("Tool %s interrupted (%s after %s); args=%s", originalName, reason, elapsed.Round(time.Millisecond), tc.Function.Arguments),
+								Outcome:   "watchdog_injected",
+								Metadata: map[string]interface{}{
+									"tool":    originalName,
+									"reason":  reason,
+									"elapsed": elapsed.String(),
+								},
+								CreatedAt: time.Now(),
+							})
+						}
+						if toolPolicy.SameToolTimeoutBreaker > 0 && sameToolTimeouts[originalName] >= toolPolicy.SameToolTimeoutBreaker {
+							breakerTriggered = true
+							breakerReason = fmt.Sprintf("工具 %q 连续超时 %d 次", originalName, sameToolTimeouts[originalName])
+						}
+					} else {
+						consecutiveToolErrors++
+						sameToolTimeouts[originalName] = 0
+						observation = fmt.Sprintf("Tool execution failed: %v", err)
+					}
+					if !breakerTriggered && toolPolicy.ConsecutiveFailureBreaker > 0 && consecutiveToolErrors >= toolPolicy.ConsecutiveFailureBreaker {
+						breakerTriggered = true
+						breakerReason = fmt.Sprintf("工具连续失败 %d 次", consecutiveToolErrors)
+					}
 				} else {
+					consecutiveToolErrors = 0
+					sameToolTimeouts[originalName] = 0
 					observation = res.Observation
 				}
 			}
@@ -562,19 +710,28 @@ func (o *LocalOrchestrator) runReActLoop(ctx context.Context, workflowID string,
 			}
 			messages = append(messages, toolMsg)
 		}
+		if breakerTriggered {
+			orchLog.Warn("runReActLoop: circuit breaker triggered, proceeding to synthesis",
+				"workflow_id", workflowID, "reason", breakerReason, "session_id", input.SessionID)
+			break
+		}
 	}
 
-	// When maxLoops is exhausted with tool calls, attempt a graceful final synthesis pass without tools.
+	// When maxLoops or circuit breaker is reached, attempt a graceful final synthesis pass without tools.
 	// This ensures the user receives an informative summary rather than an internal loop abort error.
-	orchLog.Warn("runReActLoop: reached max tool loops, performing graceful synthesis turn",
-		"workflow_id", workflowID, "max_loops", maxLoops, "session_id", input.SessionID)
+	orchLog.Warn("runReActLoop: performing graceful synthesis turn",
+		"workflow_id", workflowID, "breaker_triggered", breakerTriggered, "session_id", input.SessionID)
 
 	// Unbind tools so model is forced to reply with text instead of another tool call
 	_ = brainClient.BindTools(nil)
 
+	synthText := "【系统提示】工具执行已达安全上限（25轮）。请根据前面所有工具的调用结果与观察信息，立即对用户的提问进行最终总结性回复，说明目前了解的情况或遇到的问题，严禁再请求任何工具调用。"
+	if breakerTriggered {
+		synthText = fmt.Sprintf("【小脑熔断保护提示】由于%s，已停止继续重试阻塞/失败工具。请根据前面已获得的观察信息，向用户清晰说明当前进展、遇到的阻塞原因及下一步建议，严禁再请求任何工具调用。", breakerReason)
+	}
 	synthesisPrompt := &schema.Message{
 		Role:    schema.System,
-		Content: "【系统提示】工具执行已达安全上限（25轮）。请根据前面所有工具的调用结果与观察信息，立即对用户的提问进行最终总结性回复，说明目前了解的情况或遇到的问题，严禁再请求任何工具调用。",
+		Content: synthText,
 	}
 	synthMessages := append(messages, synthesisPrompt)
 

@@ -157,12 +157,12 @@ type MotorAutopilotResponse struct {
 }
 
 type MotorStreamEvent struct {
-	Stage         string
-	Type          int32 // maps to ChunkType (0=TEXT, 1=THINKING, 2=TOOL_CALL, 3=NODE_HOP, 4=MEDIA)
-	Content       string
-	Done          bool // internal: signals stream completion (not mapped to proto)
-	Meta          map[string]string
-	Err           error
+	Stage          string
+	Type           int32 // maps to ChunkType (0=TEXT, 1=THINKING, 2=TOOL_CALL, 3=NODE_HOP, 4=MEDIA)
+	Content        string
+	Done           bool // internal: signals stream completion (not mapped to proto)
+	Meta           map[string]string
+	Err            error
 	ChunkSeq       int32 // 消息内 chunk 递增序号
 	MaxSeqChecksum int32 // 后端已产生的最大 chunk_seq
 
@@ -213,7 +213,6 @@ func (e *MotorStreamEvent) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-
 type ThinkingDetail struct {
 	Engine    string
 	Stage     string
@@ -235,7 +234,6 @@ type ToolCallDetail struct {
 	Observation string
 	DurationMs  int64
 }
-
 
 type BrainControl struct {
 	Type    string

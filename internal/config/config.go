@@ -10,8 +10,10 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/go-viper/encoding/ini"
+	"github.com/qtopie/domour/ark/spi/cognition"
 	"github.com/spf13/viper"
 )
 
@@ -67,23 +69,88 @@ type MCPServerConfig struct {
 	AppID   string            `json:"app_id,omitempty"`
 }
 
+// ExecutionPolicyConfig configures mode-aware timeouts and circuit breakers for chat/copilot/autopilot.
+// Durations accept Go duration strings (e.g. "30s", "5m", "0s") or "0" to disable.
+type ExecutionPolicyConfig struct {
+	ToolIdleTimeout           string `json:"tool_idle_timeout,omitempty"`
+	ToolHardTimeout           string `json:"tool_hard_timeout,omitempty"`
+	WorkflowTimeout           string `json:"workflow_timeout,omitempty"`
+	SameToolTimeoutBreaker    *int   `json:"same_tool_timeout_breaker,omitempty"`
+	ConsecutiveFailureBreaker *int   `json:"consecutive_failure_breaker,omitempty"`
+}
+
+// ToPolicy converts ExecutionPolicyConfig into cognition.ModeExecutionPolicy.
+func (c ExecutionPolicyConfig) ToPolicy(mode cognition.ExecutionMode) cognition.ModeExecutionPolicy {
+	p := cognition.ModeExecutionPolicy{Mode: mode}
+	if d, ok := parseDurationField(c.ToolIdleTimeout); ok {
+		p.ToolIdleTimeout = d
+	}
+	if d, ok := parseDurationField(c.ToolHardTimeout); ok {
+		p.ToolHardTimeout = d
+	}
+	if d, ok := parseDurationField(c.WorkflowTimeout); ok {
+		p.WorkflowTimeout = d
+	}
+	if c.SameToolTimeoutBreaker != nil {
+		p.SameToolTimeoutBreaker = *c.SameToolTimeoutBreaker
+	}
+	if c.ConsecutiveFailureBreaker != nil {
+		p.ConsecutiveFailureBreaker = *c.ConsecutiveFailureBreaker
+	}
+	return p
+}
+
+func parseDurationField(raw string) (time.Duration, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return 0, false
+	}
+	if s == "0" {
+		return 0, true
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		return 0, false
+	}
+	return d, true
+}
+
+// CognitionConfig configures ConsciousnessDaemon, SleepConsolidator, and DeepMemory recall guardrails.
+type CognitionConfig struct {
+	PatrolEnabled      *bool   `json:"patrol_enabled,omitempty"`
+	PatrolInterval     string  `json:"patrol_interval,omitempty"`
+	FailureThreshold   int     `json:"failure_threshold,omitempty"`
+	Cooldown           string  `json:"cooldown,omitempty"`
+	ReflectionTimeout  string  `json:"reflection_timeout,omitempty"`
+	SleepEnabled       *bool   `json:"sleep_enabled,omitempty"`
+	SleepInterval      string  `json:"sleep_interval,omitempty"`
+	SleepIdleWindow    string  `json:"sleep_idle_window,omitempty"`
+	SleepMaxTokens     int     `json:"sleep_max_tokens,omitempty"`
+	RecallEnabled      *bool   `json:"recall_enabled,omitempty"`
+	RecallTopK         int     `json:"recall_top_k,omitempty"`
+	RecallMaxChars     int     `json:"recall_max_chars,omitempty"`
+	RecallMinConf      float64 `json:"recall_min_confidence,omitempty"`
+}
+
 type DomourConfig struct {
-	DataDir               string                     `json:"dataDir,omitempty"`
-	HTTPSProxy            string                     `json:"https_proxy"`
-	LogAsJSON             bool                       `json:"log_as_json,omitempty"`
-	DefaultProvider       string                     `json:"default_provider,omitempty"`
-	DefaultModel          string                     `json:"default_model,omitempty"`
-	Providers             map[string]ProviderConfig  `json:"providers,omitempty"`
-	Entries               map[string]EntryConfig     `json:"entries,omitempty"`
-	ModeMappings          map[string]ModeMapping     `json:"mode_mappings,omitempty"`
-	Services              map[string]ServiceConfig   `json:"services,omitempty"`
-	Dapr                  DaprConfig                 `json:"dapr,omitempty"`
-	Telemetry             TelemetryConfig            `json:"telemetry,omitempty"`
-	MCPDir                string                     `json:"mcp_dir,omitempty"`
-	SkillsDir             string                     `json:"skills_dir,omitempty"`
-	MCPServers            map[string]MCPServerConfig `json:"mcp_servers,omitempty"`
-	MaxActiveTokens       int                        `json:"max_active_tokens,omitempty"`
-	CompressTriggerTokens int                        `json:"compress_trigger_tokens,omitempty"`
+	DataDir               string                           `json:"dataDir,omitempty"`
+	HTTPSProxy            string                           `json:"https_proxy"`
+	LogAsJSON             bool                             `json:"log_as_json,omitempty"`
+	DefaultProvider       string                           `json:"default_provider,omitempty"`
+	DefaultModel          string                           `json:"default_model,omitempty"`
+	Providers             map[string]ProviderConfig        `json:"providers,omitempty"`
+	Entries               map[string]EntryConfig           `json:"entries,omitempty"`
+	ModeMappings          map[string]ModeMapping           `json:"mode_mappings,omitempty"`
+	ExecutionPolicies     map[string]ExecutionPolicyConfig `json:"execution_policies,omitempty"`
+	Cognition             CognitionConfig                  `json:"cognition,omitempty"`
+	Services              map[string]ServiceConfig         `json:"services,omitempty"`
+	Dapr                  DaprConfig                       `json:"dapr,omitempty"`
+	Telemetry             TelemetryConfig                  `json:"telemetry,omitempty"`
+	MCPDir                string                           `json:"mcp_dir,omitempty"`
+	SkillsDir             string                           `json:"skills_dir,omitempty"`
+	MCPServers            map[string]MCPServerConfig       `json:"mcp_servers,omitempty"`
+	MaxActiveTokens       int                              `json:"max_active_tokens,omitempty"`
+	CompressTriggerTokens int                              `json:"compress_trigger_tokens,omitempty"`
 }
 
 var (

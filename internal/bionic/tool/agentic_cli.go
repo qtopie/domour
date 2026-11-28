@@ -132,8 +132,8 @@ func resolveAgentBinary(def agenticCLIDef) (string, error) {
 
 // findInstalledCLIs returns only the CLIs that are actually installed.
 var (
-	installedCLIs     []agenticCLIDef
-	installedCLIOnce  sync.Once
+	installedCLIs    []agenticCLIDef
+	installedCLIOnce sync.Once
 )
 
 func findInstalledCLIs() []agenticCLIDef {

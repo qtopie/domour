@@ -4,9 +4,9 @@ import (
 	"context"
 	"strings"
 
+	domourmodel "github.com/qtopie/domour/ark/cognitor"
 	chatpb "github.com/qtopie/domour/gen/assistant/chat"
 	appconfig "github.com/qtopie/domour/internal/config"
-	domourmodel "github.com/qtopie/domour/ark/cognitor"
 )
 
 // ListModels returns a combined list of models from:

@@ -1,4 +1,4 @@
-// Package bootstrap handles the initialization, dependency injection, and 
+// Package bootstrap handles the initialization, dependency injection, and
 // application lifecycle management for the Domour agent runtime.
 package bootstrap
 
@@ -12,11 +12,14 @@ import (
 
 	"github.com/qtopie/domour/ark/session"
 	domourskill "github.com/qtopie/domour/ark/skill"
+	"github.com/qtopie/domour/ark/spi/cognition"
 	infraspi "github.com/qtopie/domour/ark/spi/infra"
 	runtimespi "github.com/qtopie/domour/ark/spi/runtime"
+	"github.com/qtopie/domour/ark/spi/security"
 	"github.com/qtopie/domour/ark/telemetry"
 	domourtool "github.com/qtopie/domour/ark/tool"
 	"github.com/qtopie/domour/internal/app/assistant"
+	"github.com/qtopie/domour/internal/brain"
 	"github.com/qtopie/domour/internal/config"
 	db "github.com/qtopie/domour/internal/infra/db"
 	"github.com/qtopie/domour/internal/infra/eventbus"
@@ -38,7 +41,7 @@ func ActiveServiceForServer(s *grpc.Server) *assistant.AssistantService {
 	return nil
 }
 
-// Run initializes the application by loading configuration, assembling 
+// Run initializes the application by loading configuration, assembling
 // bionic components, and starting all background neural event loops.
 // It blocks until the context is canceled or a critical error occurs.
 func Run(ctx context.Context, opts ...Option) error {
@@ -109,11 +112,41 @@ func Run(ctx context.Context, opts ...Option) error {
 	if o.orchestrator != nil {
 		appOpts = append(appOpts, assistant.WithOrchestrator(o.orchestrator))
 	}
+	if o.orchestratorWrapper != nil {
+		appOpts = append(appOpts, assistant.WithOrchestratorWrapper(o.orchestratorWrapper))
+	}
 	if o.eventBus != nil {
 		appOpts = append(appOpts, assistant.WithEventBus(o.eventBus))
 	}
 	if o.router != nil {
 		appOpts = append(appOpts, assistant.WithRouter(o.router))
+	}
+	if len(o.executionPolicies) > 0 {
+		appOpts = append(appOpts, assistant.WithExecutionPolicies(o.executionPolicies))
+	}
+	if o.deepMemoryStore != nil {
+		appOpts = append(appOpts, assistant.WithDeepMemoryStore(o.deepMemoryStore))
+	}
+	for _, p := range o.sensorProbes {
+		appOpts = append(appOpts, assistant.WithSensorProbe(p))
+	}
+	for _, h := range o.reflexHandlers {
+		appOpts = append(appOpts, assistant.WithReflexHandler(h))
+	}
+	if o.notificationSink != nil {
+		appOpts = append(appOpts, assistant.WithNotificationSink(o.notificationSink))
+	}
+	if o.approvalGate != nil {
+		appOpts = append(appOpts, assistant.WithApprovalGate(o.approvalGate))
+	} else if o.securityGate != nil {
+		appOpts = append(appOpts, assistant.WithApprovalGate(security.NewApprovalGateAdapter(o.securityGate)))
+	}
+	if o.securityGate != nil {
+		domourtool.SetSecurityGate(o.securityGate)
+		appOpts = append(appOpts, assistant.WithSecurityGate(o.securityGate))
+	}
+	if o.consciousnessCfg != nil {
+		appOpts = append(appOpts, assistant.WithConsciousnessConfig(*o.consciousnessCfg))
 	}
 
 	app, err := assistant.NewApp(&cfg, appOpts...)
@@ -127,11 +160,20 @@ func Run(ctx context.Context, opts ...Option) error {
 			if o.orchestrator != nil {
 				svcOpts = append(svcOpts, assistant.WithServiceOrchestrator(o.orchestrator))
 			}
+			if o.orchestratorWrapper != nil {
+				svcOpts = append(svcOpts, assistant.WithServiceOrchestratorWrapper(o.orchestratorWrapper))
+			}
 			if o.eventBus != nil {
 				svcOpts = append(svcOpts, assistant.WithServiceEventBus(o.eventBus))
 			}
 			if o.router != nil {
 				svcOpts = append(svcOpts, assistant.WithServiceRouter(o.router))
+			}
+			if len(o.executionPolicies) > 0 {
+				svcOpts = append(svcOpts, assistant.WithServiceExecutionPolicies(o.executionPolicies))
+			}
+			if o.deepMemoryStore != nil {
+				svcOpts = append(svcOpts, assistant.WithServiceDeepMemoryStore(o.deepMemoryStore))
 			}
 			svc.RebindOptions(o.store, svcOpts...)
 		}
@@ -146,11 +188,80 @@ func Run(ctx context.Context, opts ...Option) error {
 type Option func(*options)
 
 type options struct {
-	grpcServer   *grpc.Server
-	store        session.SessionStore
-	orchestrator infraspi.AgentOrchestrator
-	eventBus     eventbus.EventBus
-	router       runtimespi.Router
+	grpcServer          *grpc.Server
+	store               session.SessionStore
+	orchestrator        infraspi.AgentOrchestrator
+	orchestratorWrapper func(infraspi.AgentOrchestrator) infraspi.AgentOrchestrator
+	eventBus            eventbus.EventBus
+	router            runtimespi.Router
+	executionPolicies map[cognition.ExecutionMode]cognition.ModeExecutionPolicy
+	deepMemoryStore   cognition.DeepMemoryStore
+	sensorProbes      []cognition.SensorProbe
+	reflexHandlers    []cognition.ReflexHandler
+	notificationSink  cognition.NotificationSink
+	approvalGate      cognition.ApprovalGate
+	securityGate      security.SecurityGate
+	consciousnessCfg  *brain.ConsciousnessConfig
+}
+
+// WithExecutionPolicies configures mode-aware execution policies for chat/copilot/autopilot.
+func WithExecutionPolicies(policies map[cognition.ExecutionMode]cognition.ModeExecutionPolicy) Option {
+	return func(o *options) {
+		o.executionPolicies = policies
+	}
+}
+
+// WithDeepMemoryStore injects a custom DeepMemoryStore implementation.
+func WithDeepMemoryStore(store cognition.DeepMemoryStore) Option {
+	return func(o *options) {
+		o.deepMemoryStore = store
+	}
+}
+
+// WithSensorProbe registers an additional SensorProbe for awake introspection.
+func WithSensorProbe(probe cognition.SensorProbe) Option {
+	return func(o *options) {
+		if probe != nil {
+			o.sensorProbes = append(o.sensorProbes, probe)
+		}
+	}
+}
+
+// WithReflexHandler registers an additional Cerebellum ReflexHandler.
+func WithReflexHandler(handler cognition.ReflexHandler) Option {
+	return func(o *options) {
+		if handler != nil {
+			o.reflexHandlers = append(o.reflexHandlers, handler)
+		}
+	}
+}
+
+// WithNotificationSink injects a NotificationSink for introspection & sleep alerts.
+func WithNotificationSink(sink cognition.NotificationSink) Option {
+	return func(o *options) {
+		o.notificationSink = sink
+	}
+}
+
+// WithApprovalGate injects an ApprovalGate for high-risk remediation proposals.
+func WithApprovalGate(gate cognition.ApprovalGate) Option {
+	return func(o *options) {
+		o.approvalGate = gate
+	}
+}
+
+// WithSecurityGate injects a unified SecurityGate for AI agent authorization and auditing.
+func WithSecurityGate(gate security.SecurityGate) Option {
+	return func(o *options) {
+		o.securityGate = gate
+	}
+}
+
+// WithConsciousnessConfig configures the awake introspection daemon.
+func WithConsciousnessConfig(cfg brain.ConsciousnessConfig) Option {
+	return func(o *options) {
+		o.consciousnessCfg = &cfg
+	}
 }
 
 // WithGRPCServer allows passing an existing gRPC server to reuse.
@@ -171,6 +282,13 @@ func WithStore(store session.SessionStore) Option {
 func WithOrchestrator(orch infraspi.AgentOrchestrator) Option {
 	return func(o *options) {
 		o.orchestrator = orch
+	}
+}
+
+// WithOrchestratorWrapper wraps the default LocalOrchestrator after cognition hooks are bound.
+func WithOrchestratorWrapper(fn func(infraspi.AgentOrchestrator) infraspi.AgentOrchestrator) Option {
+	return func(o *options) {
+		o.orchestratorWrapper = fn
 	}
 }
 
@@ -205,6 +323,9 @@ func RegisterAssistantServices(s *grpc.Server, opts ...Option) error {
 	}
 	if o.orchestrator != nil {
 		appOpts = append(appOpts, assistant.WithOrchestrator(o.orchestrator))
+	}
+	if o.orchestratorWrapper != nil {
+		appOpts = append(appOpts, assistant.WithOrchestratorWrapper(o.orchestratorWrapper))
 	}
 	if o.eventBus != nil {
 		appOpts = append(appOpts, assistant.WithEventBus(o.eventBus))

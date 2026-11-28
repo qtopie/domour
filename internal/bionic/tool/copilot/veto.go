@@ -54,8 +54,8 @@ type HookPayload struct {
 	ToolArgs  any    `json:"toolArgs"`
 
 	// snake_case format (VS Code / Claude-compatible)
-	HookEventName string `json:"hook_event_name"`
-	ToolNameSnake string `json:"tool_name"`
+	HookEventName  string `json:"hook_event_name"`
+	ToolNameSnake  string `json:"tool_name"`
 	ToolInputSnake any    `json:"tool_input"`
 }
 

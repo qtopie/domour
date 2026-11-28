@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/cloudwego/eino/schema"
+	"github.com/qtopie/domour/ark/spi/cognition"
 )
 
 // WorkflowState represents the execution status and output message of a workflow.
@@ -15,14 +16,15 @@ type WorkflowState struct {
 
 // WorkflowInput defines the neutral execution parameters for an agent workflow run.
 type WorkflowInput struct {
-	SessionID   string            `json:"session_id"`
-	Messages    []*schema.Message `json:"messages"`
-	Provider    string            `json:"provider"`
-	Model       string            `json:"model"`
-	StreamFinal bool              `json:"stream_final"`
-	Stage       string            `json:"stage"`
-	Reasoning   string            `json:"reasoning,omitempty"`
-	Meta        map[string]string `json:"meta,omitempty"`
+	SessionID   string                         `json:"session_id"`
+	Messages    []*schema.Message              `json:"messages"`
+	Provider    string                         `json:"provider"`
+	Model       string                         `json:"model"`
+	StreamFinal bool                           `json:"stream_final"`
+	Stage       string                         `json:"stage"`
+	Reasoning   string                         `json:"reasoning,omitempty"`
+	Policy      *cognition.ModeExecutionPolicy `json:"policy,omitempty"`
+	Meta        map[string]string              `json:"meta,omitempty"`
 }
 
 // AgentOrchestrator defines the engine interface for orchestrating agent workflows.
@@ -31,5 +33,11 @@ type AgentOrchestrator interface {
 	GetWorkflowStatus(ctx context.Context, workflowID string) (*WorkflowState, error)
 	WaitForWorkflow(ctx context.Context, workflowID string) (*WorkflowState, error)
 	EventBus() EventBus
+}
+
+// CancellableOrchestrator is an optional extension for orchestrators that support
+// propagating explicit cancellation to in-flight workflows and tool executions.
+type CancellableOrchestrator interface {
+	CancelWorkflow(workflowID string) error
 }
 

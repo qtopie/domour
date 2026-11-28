@@ -1,18 +1,23 @@
 package tool
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/cloudwego/eino/schema"
+	"github.com/qtopie/domour/ark/spi/security"
 	publictool "github.com/qtopie/domour/ark/tool"
 	"github.com/qtopie/domour/internal/bionic/skillmgr"
 )
@@ -166,9 +171,91 @@ func (m *Manager) SyncPublicTools() {
 			if !ok || current.Act == nil {
 				return Result{}, fmt.Errorf("public tool %q is not available", toolName)
 			}
+			needsAuth := current.RequiresApproval ||
+				current.RiskLevel == security.RiskHigh ||
+				current.RiskLevel == security.RiskCritical ||
+				current.Sensitivity == security.SensitivityS2 ||
+				current.Sensitivity == security.SensitivityS3 ||
+				(current.RiskLevel == security.RiskUnknown && current.Sensitivity == security.SensitivityUnknown)
+			var effectiveRisk = current.RiskLevel
+			var effectiveSens = current.Sensitivity
+			var leaseID string
+			if needsAuth {
+				if gate := publictool.GetSecurityGate(); gate != nil {
+					srcID := current.SourceID
+					if srcID == "" {
+						srcID = "domour.tool"
+					}
+					authReq := security.AuthorizationRequest{
+						RequestID:    fmt.Sprintf("tool-%d", time.Now().UnixNano()),
+						Actor:        "agent",
+						SourceID:     srcID,
+						Action:       toolName,
+						Scope:        fmt.Sprintf("%s:%s", srcID, toolName),
+						Title:        fmt.Sprintf("Agent 请求执行工具: %s", toolName),
+						Summary:      current.Description,
+						RedactedArgs: security.RedactArgs(cmd.Input),
+						Attributes:   cmd.Input,
+						Sensitivity:  current.Sensitivity,
+						RiskLevel:    current.RiskLevel,
+					}
+					res, err := gate.Authorize(ctx, authReq)
+					if err != nil {
+						return Result{}, fmt.Errorf("security authorization failed for %s: %w", toolName, err)
+					}
+					if res != nil {
+						if res.EffectiveRisk != "" {
+							effectiveRisk = res.EffectiveRisk
+						}
+						if res.EffectiveSensitivity != "" {
+							effectiveSens = res.EffectiveSensitivity
+						}
+						leaseID = res.LeaseID
+						switch res.Decision {
+						case security.DecisionDenied:
+							return Result{}, fmt.Errorf("security authorization denied for %s: %s", toolName, res.Reason)
+						case security.DecisionDeferred:
+							return Result{
+								Observation: fmt.Sprintf("操作已提交异步审批（TaskID: %s），等待人工批准后执行。", res.TaskID),
+								Done:        true,
+							}, nil
+						case security.DecisionNeedsCalibration:
+							predSummary := "未知等级"
+							rationale := res.Reason
+							if res.Estimate != nil {
+								predSummary = fmt.Sprintf("数据敏感度 %s / 动作风险 %s (%s)", res.Estimate.Sensitivity, res.Estimate.RiskLevel.Code(), res.Estimate.RiskLevel)
+								if res.Estimate.Rationale != "" {
+									rationale = res.Estimate.Rationale
+								}
+							}
+							return Result{
+								Observation: fmt.Sprintf("工具 %s 尚未完成安全分级标定，系统预测：%s。依据：%s。请先向用户确认合适的数据敏感度(S0~S3)、动作风险(R0~R3)与授权策略并校准保存后再重试。", toolName, predSummary, rationale),
+								Done:        true,
+							}, nil
+						}
+					}
+				}
+			}
 			obs, err := current.Act(ctx, cmd.Input)
 			if err != nil {
 				return Result{}, err
+			}
+			if needsAuth {
+				if gate := publictool.GetSecurityGate(); gate != nil {
+					_ = gate.RecordAudit(ctx, security.AuditEvent{
+						ID:           fmt.Sprintf("audit-%d", time.Now().UnixNano()),
+						Timestamp:    time.Now(),
+						Actor:        "agent",
+						SourceID:     current.SourceID,
+						Action:       toolName,
+						Sensitivity:  effectiveSens,
+						RiskLevel:    effectiveRisk,
+						Decision:     security.DecisionApproved,
+						Summary:      fmt.Sprintf("Agent tool %s executed", toolName),
+						RedactedArgs: security.RedactArgs(cmd.Input),
+						LeaseID:      leaseID,
+					})
+				}
 			}
 			return Result{
 				Observation: obs,
@@ -558,6 +645,107 @@ func NewShellTool(name, description string) ToolSpec {
 	})
 }
 
+type cliWatchdogKey struct{}
+
+// CLIWatchdogTimeouts carries progress-aware idle and hard timeouts through context.
+type CLIWatchdogTimeouts struct {
+	IdleTimeout time.Duration
+	HardTimeout time.Duration
+}
+
+// WithCLIWatchdogTimeouts attaches progress-aware CLI watchdog timeouts to ctx.
+func WithCLIWatchdogTimeouts(ctx context.Context, idleTimeout, hardTimeout time.Duration) context.Context {
+	return context.WithValue(ctx, cliWatchdogKey{}, CLIWatchdogTimeouts{
+		IdleTimeout: idleTimeout,
+		HardTimeout: hardTimeout,
+	})
+}
+
+// WatchdogTimeoutError indicates a CLI tool was interrupted by idle/hard timeout or cancellation.
+type WatchdogTimeoutError struct {
+	Reason        string
+	Elapsed       time.Duration
+	PartialOutput string
+	Err           error
+}
+
+func (e *WatchdogTimeoutError) Error() string {
+	msg := fmt.Sprintf("cli tool interrupted (%s after %s)", e.Reason, e.Elapsed.Round(time.Millisecond))
+	if strings.TrimSpace(e.PartialOutput) != "" {
+		msg += ": partial output:\n" + strings.TrimSpace(e.PartialOutput)
+	}
+	return msg
+}
+
+func (e *WatchdogTimeoutError) Unwrap() error { return e.Err }
+
+type boundedActivityBuffer struct {
+	mu       sync.Mutex
+	buf      bytes.Buffer
+	maxBytes int
+	onWrite  func()
+}
+
+func (b *boundedActivityBuffer) Write(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	b.mu.Lock()
+	if b.maxBytes <= 0 || b.buf.Len() < b.maxBytes {
+		rem := len(p)
+		if b.maxBytes > 0 && b.buf.Len()+rem > b.maxBytes {
+			rem = b.maxBytes - b.buf.Len()
+		}
+		if rem > 0 {
+			_, _ = b.buf.Write(p[:rem])
+		}
+	}
+	b.mu.Unlock()
+	if b.onWrite != nil {
+		b.onWrite()
+	}
+	return len(p), nil
+}
+
+func (b *boundedActivityBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func parseCommandTimeoutSeconds(input map[string]interface{}) (time.Duration, bool) {
+	if input == nil {
+		return 0, false
+	}
+	raw, exists := input["timeout"]
+	if !exists || raw == nil {
+		return 0, false
+	}
+	switch v := raw.(type) {
+	case float64:
+		if v > 0 {
+			return time.Duration(v * float64(time.Second)), true
+		}
+	case int:
+		if v > 0 {
+			return time.Duration(v) * time.Second, true
+		}
+	case int64:
+		if v > 0 {
+			return time.Duration(v) * time.Second, true
+		}
+	case string:
+		s := strings.TrimSpace(v)
+		if sec, err := strconv.ParseFloat(s, 64); err == nil && sec > 0 {
+			return time.Duration(sec * float64(time.Second)), true
+		}
+		if d, err := time.ParseDuration(s); err == nil && d > 0 {
+			return d, true
+		}
+	}
+	return 0, false
+}
+
 type cliToolRuntime struct {
 	builder CLIInvocationBuilder
 }
@@ -571,7 +759,21 @@ func (r cliToolRuntime) Invoke(ctx context.Context, command Command) (Result, er
 		return Result{}, fmt.Errorf("cli tool requires a command")
 	}
 
-	cmd := exec.CommandContext(ctx, invocation.Command, invocation.Args...)
+	var idleTimeout, hardTimeout time.Duration
+	if wt, ok := ctx.Value(cliWatchdogKey{}).(CLIWatchdogTimeouts); ok {
+		idleTimeout = wt.IdleTimeout
+		hardTimeout = wt.HardTimeout
+	}
+	if explicitTimeout, ok := parseCommandTimeoutSeconds(command.Input); ok {
+		hardTimeout = explicitTimeout
+		if idleTimeout > explicitTimeout {
+			idleTimeout = explicitTimeout
+		}
+	}
+
+	start := time.Now()
+	cmd := exec.Command(invocation.Command, invocation.Args...)
+	configureCommandProcessGroup(cmd)
 	cmd.Dir = strings.TrimSpace(invocation.Dir)
 	if len(invocation.Env) > 0 {
 		cmd.Env = append(os.Environ(), invocation.Env...)
@@ -579,19 +781,135 @@ func (r cliToolRuntime) Invoke(ctx context.Context, command Command) (Result, er
 	if invocation.Stdin != "" {
 		cmd.Stdin = strings.NewReader(invocation.Stdin)
 	}
-	output, err := cmd.CombinedOutput()
+
+	activityCh := make(chan struct{}, 1)
+	outBuf := &boundedActivityBuffer{
+		maxBytes: 16 * 1024,
+		onWrite: func() {
+			select {
+			case activityCh <- struct{}{}:
+			default:
+			}
+		},
+	}
+	stdoutPipe, err := cmd.StdoutPipe()
 	if err != nil {
-		return Result{}, fmt.Errorf("cli tool failed: %w: %s", err, strings.TrimSpace(string(output)))
+		return Result{}, fmt.Errorf("cli tool stdout pipe: %w", err)
+	}
+	stderrPipe, err := cmd.StderrPipe()
+	if err != nil {
+		return Result{}, fmt.Errorf("cli tool stderr pipe: %w", err)
 	}
 
-	return Result{
-		CommandID:   firstNonEmpty(strings.TrimSpace(command.ID), command.Action),
-		Observation: string(output),
-		Done:        true,
-		Meta: map[string]string{
-			"command": invocation.Command,
-		},
-	}, nil
+	if err := cmd.Start(); err != nil {
+		return Result{}, fmt.Errorf("cli tool start failed: %w", err)
+	}
+
+	var copyWG sync.WaitGroup
+	copyWG.Add(2)
+	go func() {
+		defer copyWG.Done()
+		_, _ = io.Copy(outBuf, stdoutPipe)
+	}()
+	go func() {
+		defer copyWG.Done()
+		_, _ = io.Copy(outBuf, stderrPipe)
+	}()
+
+	waitDone := make(chan error, 1)
+	go func() {
+		copyWG.Wait()
+		waitDone <- cmd.Wait()
+	}()
+
+	var idleTimer *time.Timer
+	var idleCh <-chan time.Time
+	if idleTimeout > 0 {
+		idleTimer = time.NewTimer(idleTimeout)
+		defer idleTimer.Stop()
+		idleCh = idleTimer.C
+	}
+
+	var hardTimer *time.Timer
+	var hardCh <-chan time.Time
+	if hardTimeout > 0 {
+		hardTimer = time.NewTimer(hardTimeout)
+		defer hardTimer.Stop()
+		hardCh = hardTimer.C
+	}
+
+	for {
+		select {
+		case waitErr := <-waitDone:
+			output := outBuf.String()
+			if waitErr != nil {
+				return Result{}, fmt.Errorf("cli tool failed: %w: %s", waitErr, strings.TrimSpace(output))
+			}
+			return Result{
+				CommandID:   firstNonEmpty(strings.TrimSpace(command.ID), command.Action),
+				Observation: output,
+				Done:        true,
+				Meta: map[string]string{
+					"command": invocation.Command,
+				},
+			}, nil
+
+		case <-activityCh:
+			if idleTimer != nil {
+				if !idleTimer.Stop() {
+					select {
+					case <-idleTimer.C:
+					default:
+					}
+				}
+				idleTimer.Reset(idleTimeout)
+			}
+
+		case <-idleCh:
+			killCommandProcessGroup(cmd)
+			select {
+			case <-waitDone:
+			case <-time.After(500 * time.Millisecond):
+			}
+			return Result{}, &WatchdogTimeoutError{
+				Reason:        "idle_timeout",
+				Elapsed:       time.Since(start),
+				PartialOutput: outBuf.String(),
+				Err:           context.DeadlineExceeded,
+			}
+
+		case <-hardCh:
+			killCommandProcessGroup(cmd)
+			select {
+			case <-waitDone:
+			case <-time.After(500 * time.Millisecond):
+			}
+			return Result{}, &WatchdogTimeoutError{
+				Reason:        "hard_timeout",
+				Elapsed:       time.Since(start),
+				PartialOutput: outBuf.String(),
+				Err:           context.DeadlineExceeded,
+			}
+
+		case <-ctx.Done():
+			killCommandProcessGroup(cmd)
+			select {
+			case <-waitDone:
+			case <-time.After(500 * time.Millisecond):
+			}
+			errCause := ctx.Err()
+			reason := "canceled"
+			if errors.Is(errCause, context.DeadlineExceeded) {
+				reason = "context_deadline"
+			}
+			return Result{}, &WatchdogTimeoutError{
+				Reason:        reason,
+				Elapsed:       time.Since(start),
+				PartialOutput: outBuf.String(),
+				Err:           errCause,
+			}
+		}
+	}
 }
 
 func (r cliToolRuntime) Close(context.Context) error {

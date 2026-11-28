@@ -6,16 +6,20 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 
+	"github.com/qtopie/domour/ark/session"
+	"github.com/qtopie/domour/ark/spi/cognition"
+	runtimespi "github.com/qtopie/domour/ark/spi/runtime"
+	"github.com/qtopie/domour/ark/spi/security"
+	"github.com/qtopie/domour/ark/telemetry"
 	autopilotpb "github.com/qtopie/domour/gen/assistant/autopilot"
 	chatpb "github.com/qtopie/domour/gen/assistant/chat"
 	copilotpb "github.com/qtopie/domour/gen/assistant/copilot"
 	internalgrpc "github.com/qtopie/domour/internal/app/api/grpc"
 	internalhttp "github.com/qtopie/domour/internal/app/api/http"
-	"github.com/qtopie/domour/ark/session"
-	runtimespi "github.com/qtopie/domour/ark/spi/runtime"
-	"github.com/qtopie/domour/ark/telemetry"
+	"github.com/qtopie/domour/internal/brain"
 	"github.com/qtopie/domour/internal/config"
 	"github.com/qtopie/domour/internal/engine"
 	db "github.com/qtopie/domour/internal/infra/db"
@@ -25,12 +29,24 @@ import (
 )
 
 type App struct {
-	cfg          config.DomourConfig
-	store        session.SessionStore
-	orchestrator engine.AgentOrchestrator
-	eventBus     eventbus.EventBus
-	router       runtimespi.Router
-	service      *AssistantService
+	cfg               config.DomourConfig
+	store             session.SessionStore
+	orchestrator      engine.AgentOrchestrator
+	orchWrapper       func(engine.AgentOrchestrator) engine.AgentOrchestrator
+	eventBus          eventbus.EventBus
+	router            runtimespi.Router
+	executionPolicies map[cognition.ExecutionMode]cognition.ModeExecutionPolicy
+	deepMemoryStore   cognition.DeepMemoryStore
+	sensorProbes      []cognition.SensorProbe
+	reflexHandlers    []cognition.ReflexHandler
+	notificationSink  cognition.NotificationSink
+	approvalGate      cognition.ApprovalGate
+	securityGate      security.SecurityGate
+	consciousnessCfg  *brain.ConsciousnessConfig
+	sleepCfg          *brain.SleepConfig
+	consciousness     *brain.ConsciousnessDaemon
+	sleepConsolidator *brain.SleepConsolidator
+	service           *AssistantService
 
 	grpcAddr string
 	httpAddr string
@@ -50,6 +66,12 @@ func WithOrchestrator(orch engine.AgentOrchestrator) AppOption {
 	}
 }
 
+func WithOrchestratorWrapper(fn func(engine.AgentOrchestrator) engine.AgentOrchestrator) AppOption {
+	return func(a *App) {
+		a.orchWrapper = fn
+	}
+}
+
 func WithEventBus(eb eventbus.EventBus) AppOption {
 	return func(a *App) {
 		a.eventBus = eb
@@ -59,6 +81,64 @@ func WithEventBus(eb eventbus.EventBus) AppOption {
 func WithRouter(r runtimespi.Router) AppOption {
 	return func(a *App) {
 		a.router = r
+	}
+}
+
+func WithExecutionPolicies(policies map[cognition.ExecutionMode]cognition.ModeExecutionPolicy) AppOption {
+	return func(a *App) {
+		a.executionPolicies = policies
+	}
+}
+
+func WithDeepMemoryStore(store cognition.DeepMemoryStore) AppOption {
+	return func(a *App) {
+		a.deepMemoryStore = store
+	}
+}
+
+func WithSensorProbe(probe cognition.SensorProbe) AppOption {
+	return func(a *App) {
+		if probe != nil {
+			a.sensorProbes = append(a.sensorProbes, probe)
+		}
+	}
+}
+
+func WithReflexHandler(handler cognition.ReflexHandler) AppOption {
+	return func(a *App) {
+		if handler != nil {
+			a.reflexHandlers = append(a.reflexHandlers, handler)
+		}
+	}
+}
+
+func WithNotificationSink(sink cognition.NotificationSink) AppOption {
+	return func(a *App) {
+		a.notificationSink = sink
+	}
+}
+
+func WithApprovalGate(gate cognition.ApprovalGate) AppOption {
+	return func(a *App) {
+		a.approvalGate = gate
+	}
+}
+
+func WithSecurityGate(gate security.SecurityGate) AppOption {
+	return func(a *App) {
+		a.securityGate = gate
+	}
+}
+
+func WithConsciousnessConfig(cfg brain.ConsciousnessConfig) AppOption {
+	return func(a *App) {
+		a.consciousnessCfg = &cfg
+	}
+}
+
+func WithSleepConfig(cfg brain.SleepConfig) AppOption {
+	return func(a *App) {
+		a.sleepCfg = &cfg
 	}
 }
 
@@ -92,6 +172,39 @@ func NewApp(cfg *config.DomourConfig, opts ...AppOption) (*App, error) {
 	if app.router == nil {
 		app.router = runtimespi.NewDefaultDualPathwayRouter()
 	}
+	if app.deepMemoryStore == nil {
+		if strings.TrimSpace(actualCfg.DataDir) != "" {
+			app.deepMemoryStore = brain.NewFileDeepMemoryStore(filepath.Join(actualCfg.DataDir, "deep_memory.json"))
+		} else {
+			app.deepMemoryStore = brain.NewInMemoryDeepMemoryStore()
+		}
+	}
+
+	consCfg := brain.DefaultConsciousnessConfig()
+	if app.consciousnessCfg != nil {
+		consCfg = *app.consciousnessCfg
+	}
+	daemon := brain.NewConsciousnessDaemon(consCfg)
+	daemon.SetMemoryStore(app.deepMemoryStore)
+	for _, p := range app.sensorProbes {
+		daemon.AddProbe(p)
+	}
+	for _, h := range app.reflexHandlers {
+		daemon.AddReflexHandler(h)
+	}
+	if app.notificationSink != nil {
+		daemon.SetNotificationSink(app.notificationSink)
+	}
+	if app.approvalGate != nil {
+		daemon.SetApprovalGate(app.approvalGate)
+	}
+	app.consciousness = daemon
+
+	sleepCfg := brain.DefaultSleepConfig()
+	if app.sleepCfg != nil {
+		sleepCfg = *app.sleepCfg
+	}
+	app.sleepConsolidator = brain.NewSleepConsolidator(sleepCfg, app.deepMemoryStore, nil)
 
 	return app, nil
 }
@@ -113,13 +226,73 @@ func (a *App) NewService() (*AssistantService, error) {
 	if a.orchestrator != nil {
 		svcOpts = append(svcOpts, WithServiceOrchestrator(a.orchestrator))
 	}
+	if a.orchWrapper != nil {
+		svcOpts = append(svcOpts, WithServiceOrchestratorWrapper(a.orchWrapper))
+	}
 	if a.eventBus != nil {
 		svcOpts = append(svcOpts, WithServiceEventBus(a.eventBus))
 	}
 	if a.router != nil {
 		svcOpts = append(svcOpts, WithServiceRouter(a.router))
 	}
-	return NewAssistantService(eng, a.store, svcOpts...), nil
+	if len(a.executionPolicies) > 0 {
+		svcOpts = append(svcOpts, WithServiceExecutionPolicies(a.executionPolicies))
+	}
+	if a.deepMemoryStore != nil {
+		svcOpts = append(svcOpts, WithServiceDeepMemoryStore(a.deepMemoryStore))
+		recallEnabled := a.cfg.Cognition.RecallEnabled == nil || *a.cfg.Cognition.RecallEnabled
+		if recallEnabled {
+			svcOpts = append(svcOpts, WithServicePreTurnHook(brain.NewDeepMemoryPreTurnHook(
+				a.deepMemoryStore,
+				a.cfg.Cognition.RecallTopK,
+				a.cfg.Cognition.RecallMinConf,
+				a.cfg.Cognition.RecallMaxChars,
+			)))
+		}
+	}
+	if a.sleepConsolidator != nil {
+		svcOpts = append(svcOpts, WithServiceSleepConsolidator(a.sleepConsolidator))
+	}
+	svc := NewAssistantService(eng, a.store, svcOpts...)
+	if a.consciousness != nil {
+		a.consciousness.SetReflector(svc)
+	}
+	if a.deepMemoryStore != nil {
+		sleepCfg := brain.DefaultSleepConfig()
+		if a.sleepCfg != nil {
+			sleepCfg = *a.sleepCfg
+		}
+		a.sleepConsolidator = brain.NewSleepConsolidator(sleepCfg, a.deepMemoryStore, svc)
+		svc.sleepConsolidator = a.sleepConsolidator
+	}
+	return svc, nil
+}
+
+// Consciousness returns the App's awake introspection daemon (for inspection or testing).
+func (a *App) Consciousness() *brain.ConsciousnessDaemon { return a.consciousness }
+
+// SleepConsolidator returns the App's sleep memory consolidator (for inspection or testing).
+func (a *App) SleepConsolidator() *brain.SleepConsolidator { return a.sleepConsolidator }
+
+// DeepMemoryStore returns the App's DeepMemoryStore.
+func (a *App) DeepMemoryStore() cognition.DeepMemoryStore { return a.deepMemoryStore }
+
+func (a *App) startCognitionDaemons(ctx context.Context) {
+	if a.consciousness != nil {
+		_ = a.consciousness.Start(ctx)
+	}
+	if a.sleepConsolidator != nil {
+		_ = a.sleepConsolidator.Start(ctx)
+	}
+}
+
+func (a *App) stopCognitionDaemons() {
+	if a.consciousness != nil {
+		a.consciousness.Stop()
+	}
+	if a.sleepConsolidator != nil {
+		a.sleepConsolidator.Stop()
+	}
 }
 
 func (a *App) RegisterGRPC(s *grpc.Server) error {
@@ -176,8 +349,11 @@ func (a *App) RunBackground(ctx context.Context) error {
 		Handler: internalMux,
 	}
 
+	a.startCognitionDaemons(ctx)
+
 	go func() {
 		<-ctx.Done()
+		a.stopCognitionDaemons()
 		_ = internalServer.Shutdown(context.Background())
 		_ = internalLis.Close()
 		a.store.Close()
@@ -231,8 +407,11 @@ func (a *App) RunWithNotify(ctx context.Context, ready chan<- struct{}) error {
 	}
 	a.grpcAddr = lis.Addr().String()
 
+	a.startCognitionDaemons(ctx)
+
 	go func() {
 		<-ctx.Done()
+		a.stopCognitionDaemons()
 		grpcServer.GracefulStop()
 		_ = internalServer.Shutdown(context.Background())
 		_ = internalLis.Close()

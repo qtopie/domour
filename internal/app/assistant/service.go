@@ -10,9 +10,12 @@ import (
 	"github.com/cloudwego/eino/schema"
 	domourmodel "github.com/qtopie/domour/ark/cognitor"
 	"github.com/qtopie/domour/ark/session"
+	"github.com/qtopie/domour/ark/spi/cognition"
+	infraspi "github.com/qtopie/domour/ark/spi/infra"
 	runtimespi "github.com/qtopie/domour/ark/spi/runtime"
 	"github.com/qtopie/domour/internal/app/assistant/shared"
 	bioniccontext "github.com/qtopie/domour/internal/bionic/context"
+	"github.com/qtopie/domour/internal/brain"
 	"github.com/qtopie/domour/internal/cognitor/proxy"
 	appconfig "github.com/qtopie/domour/internal/config"
 	"github.com/qtopie/domour/internal/engine"
@@ -21,14 +24,20 @@ import (
 )
 
 type AssistantService struct {
-	engine           engine.Engine
-	store            session.Store
-	locker           session.Locker
-	interceptor      bioniccontext.ChatContextInterceptor
-	eb               eventbus.EventBus
-	orchestrator     engine.AgentOrchestrator
-	router           runtimespi.Router
-	compressInFlight sync.Map
+	engine            engine.Engine
+	store             session.Store
+	locker            session.Locker
+	interceptor       bioniccontext.ChatContextInterceptor
+	eb                eventbus.EventBus
+	orchestrator      engine.AgentOrchestrator
+	orchWrapper       func(engine.AgentOrchestrator) engine.AgentOrchestrator
+	orchWrapped       bool
+	router            runtimespi.Router
+	executionPolicies map[cognition.ExecutionMode]cognition.ModeExecutionPolicy
+	preTurnHooks      []runtimespi.PreTurnHook
+	deepMemoryStore   cognition.DeepMemoryStore
+	sleepConsolidator *brain.SleepConsolidator
+	compressInFlight  sync.Map
 }
 
 type AssistantServiceOption func(*AssistantService)
@@ -37,6 +46,17 @@ func WithServiceOrchestrator(orch engine.AgentOrchestrator) AssistantServiceOpti
 	return func(s *AssistantService) {
 		if orch != nil {
 			s.orchestrator = orch
+			s.orchWrapped = false
+		}
+	}
+}
+
+// WithServiceOrchestratorWrapper wraps the service's default LocalOrchestrator
+// after cognition policies and episode recorders are bound.
+func WithServiceOrchestratorWrapper(fn func(engine.AgentOrchestrator) engine.AgentOrchestrator) AssistantServiceOption {
+	return func(s *AssistantService) {
+		if fn != nil {
+			s.orchWrapper = fn
 		}
 	}
 }
@@ -53,6 +73,38 @@ func WithServiceRouter(r runtimespi.Router) AssistantServiceOption {
 	return func(s *AssistantService) {
 		if r != nil {
 			s.router = r
+		}
+	}
+}
+
+func WithServiceExecutionPolicies(policies map[cognition.ExecutionMode]cognition.ModeExecutionPolicy) AssistantServiceOption {
+	return func(s *AssistantService) {
+		if len(policies) > 0 {
+			s.executionPolicies = policies
+		}
+	}
+}
+
+func WithServiceDeepMemoryStore(mem cognition.DeepMemoryStore) AssistantServiceOption {
+	return func(s *AssistantService) {
+		if mem != nil {
+			s.deepMemoryStore = mem
+		}
+	}
+}
+
+func WithServicePreTurnHook(h runtimespi.PreTurnHook) AssistantServiceOption {
+	return func(s *AssistantService) {
+		if h != nil {
+			s.preTurnHooks = append(s.preTurnHooks, h)
+		}
+	}
+}
+
+func WithServiceSleepConsolidator(sc *brain.SleepConsolidator) AssistantServiceOption {
+	return func(s *AssistantService) {
+		if sc != nil {
+			s.sleepConsolidator = sc
 		}
 	}
 }
@@ -83,7 +135,101 @@ func NewAssistantService(
 	if s.eb != nil && eng != nil && s.orchestrator == eng.Orchestrator() && s.eb != eng.EventBus() {
 		s.orchestrator = engine.NewLocalOrchestrator(eng.Cognitor(), eng.Executor(), s.eb)
 	}
+	s.bindOrchestratorCognition()
+	s.applyOrchestratorWrapper()
 	return s
+}
+
+func (s *AssistantService) applyOrchestratorWrapper() {
+	if s.orchWrapper == nil || s.orchestrator == nil || s.orchWrapped {
+		return
+	}
+	if wrapped := s.orchWrapper(s.orchestrator); wrapped != nil {
+		s.orchestrator = wrapped
+		s.orchWrapped = true
+	}
+}
+
+func (s *AssistantService) bindOrchestratorCognition() {
+	lo, ok := s.orchestrator.(*engine.LocalOrchestrator)
+	if !ok || lo == nil {
+		return
+	}
+	if len(s.executionPolicies) > 0 {
+		lo.SetExecutionPolicies(s.executionPolicies)
+	}
+	if s.deepMemoryStore != nil {
+		mem := s.deepMemoryStore
+		lo.SetEpisodeRecorder(func(ctx context.Context, ep cognition.Episode) {
+			_ = mem.SaveEpisode(ctx, ep)
+		})
+	}
+}
+
+func (s *AssistantService) resolveWorkflowTimeout(stage string) time.Duration {
+	cfg, _ := appconfig.LoadDomourConfig()
+	return engine.ResolveModeExecutionPolicy(stage, nil, cfg.ExecutionPolicies, s.executionPolicies, 0).WorkflowTimeout
+}
+
+func (s *AssistantService) waitForWorkflowStream(ctx context.Context, workflowID, stage string, doneChan <-chan struct{}) error {
+	wfTimeout := s.resolveWorkflowTimeout(stage)
+	var timeoutCh <-chan time.Time
+	if wfTimeout > 0 {
+		t := time.NewTimer(wfTimeout)
+		defer t.Stop()
+		timeoutCh = t.C
+	}
+	cancelWF := func() {
+		if co, ok := s.orchestrator.(infraspi.CancellableOrchestrator); ok {
+			_ = co.CancelWorkflow(workflowID)
+		}
+	}
+	select {
+	case <-doneChan:
+		return nil
+	case <-ctx.Done():
+		cancelWF()
+		return ctx.Err()
+	case <-timeoutCh:
+		cancelWF()
+		return fmt.Errorf("agent workflow %s timed out waiting for stream completion after %s", workflowID, wfTimeout)
+	}
+}
+
+func (s *AssistantService) applyPreTurnHooks(ctx context.Context, sessionID, userQuery string) string {
+	if s.sleepConsolidator != nil {
+		s.sleepConsolidator.TouchActivity()
+	}
+	if len(s.preTurnHooks) == 0 || strings.TrimSpace(userQuery) == "" {
+		return ""
+	}
+	tc := &runtimespi.TurnContext{
+		SessionID: sessionID,
+		UserQuery: userQuery,
+		Meta:      make(map[string]string),
+	}
+	for _, h := range s.preTurnHooks {
+		_ = h.BeforeTurn(ctx, tc)
+	}
+	return strings.TrimSpace(tc.Meta["recalled_memory"])
+}
+
+// Reflect implements brain.BrainReflector for bounded cognitive introspection & sleep consolidation.
+func (s *AssistantService) Reflect(ctx context.Context, _ string, prompt string) (string, error) {
+	if s.engine == nil || s.engine.Cognitor() == nil {
+		return "", fmt.Errorf("cognitor unavailable")
+	}
+	client, err := s.engine.Cognitor().GetClient(ctx, "chat")
+	if err != nil {
+		return "", err
+	}
+	resp, err := client.GenerateText(ctx, []*schema.Message{
+		schema.SystemMessage(prompt),
+	})
+	if err != nil {
+		return "", err
+	}
+	return resp.Content, nil
 }
 
 func (s *AssistantService) Router() runtimespi.Router {
@@ -258,6 +404,8 @@ func (s *AssistantService) RebindOptions(store session.Store, opts ...AssistantS
 			s.orchestrator = engine.NewLocalOrchestrator(s.engine.Cognitor(), s.engine.Executor(), s.eb)
 		}
 	}
+	s.bindOrchestratorCognition()
+	s.applyOrchestratorWrapper()
 }
 
 func ensureSessionContext(ctx context.Context, sessionID, workspace string) context.Context {
@@ -436,5 +584,3 @@ func (s *AssistantService) compressSessionIfNeeded(ctx context.Context, sess *se
 
 	return nil
 }
-
-

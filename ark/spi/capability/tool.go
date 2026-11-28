@@ -4,13 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+
+	"github.com/qtopie/domour/ark/spi/security"
 )
 
-// ToolSpec describes a tool's identity and input schema.
+// ToolSpec describes a tool's identity, input schema, and optional security metadata.
 type ToolSpec struct {
-	Name        string          `json:"name"`
-	Description string          `json:"description,omitempty"`
-	InputSchema json.RawMessage `json:"input_schema,omitempty"` // Standard JSON Schema
+	Name             string                    `json:"name"`
+	Description      string                    `json:"description,omitempty"`
+	InputSchema      json.RawMessage           `json:"input_schema,omitempty"` // Standard JSON Schema
+	Sensitivity      security.SensitivityLevel `json:"sensitivity,omitempty"`
+	RiskLevel        security.RiskLevel        `json:"risk_level,omitempty"`
+	RequiresApproval bool                      `json:"requires_approval,omitempty"`
 }
 
 // ToolInvoker defines the execution contract for tools.

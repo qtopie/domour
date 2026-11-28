@@ -71,10 +71,10 @@ func TestCopilotDelegateRuntime_MissingTask(t *testing.T) {
 
 func TestSplitComma(t *testing.T) {
 	cases := map[string][]string{
-		"shell(go:*),write":      {"shell(go:*)", "write"},
-		"  a , b , c  ":         {"a", "b", "c"},
-		"":                       nil,
-		"single":                 {"single"},
+		"shell(go:*),write": {"shell(go:*)", "write"},
+		"  a , b , c  ":     {"a", "b", "c"},
+		"":                  nil,
+		"single":            {"single"},
 	}
 	for input, expected := range cases {
 		got := splitComma(input)

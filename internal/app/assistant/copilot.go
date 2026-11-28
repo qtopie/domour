@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/cloudwego/eino/schema"
 	"github.com/qtopie/domour/internal/app/assistant/shared"
@@ -69,8 +68,12 @@ func (s *AssistantService) Copilot(ctx context.Context, req shared.MotorCopilotR
 	}
 
 	// Build Copilot Generation prompt
+	sysPrompt := "You are Domour Copilot. Produce the smallest correct patch or code suggestion for the user's request. Prefer concrete code over high-level advice when enough context is present."
+	if recalled := s.applyPreTurnHooks(ctx, sessionID, userMessage); recalled != "" {
+		sysPrompt += "\n\n[Recalled Experience / Deep Memory]\n" + recalled
+	}
 	messages := []*schema.Message{
-		schema.SystemMessage("You are Domour Copilot. Produce the smallest correct patch or code suggestion for the user's request. Prefer concrete code over high-level advice when enough context is present."),
+		schema.SystemMessage(sysPrompt),
 	}
 	messages = append(messages, llm.HistoryToSchema(sess.History, sess.MemorySummary)...)
 	userMsg, err := llm.BuildUserInputMessage(
@@ -120,16 +123,11 @@ func (s *AssistantService) Copilot(ctx context.Context, req shared.MotorCopilotR
 		return fmt.Errorf("start agent workflow: %w", err)
 	}
 
-	select {
-	case <-doneChan:
-	case <-ctx.Done():
-		sub.Unsubscribe()
-		return ctx.Err()
-	case <-time.After(5 * time.Minute):
-		sub.Unsubscribe()
-		return fmt.Errorf("agent workflow %s timed out waiting for stream completion", workflowID)
-	}
+	waitErr := s.waitForWorkflowStream(ctx, workflowID, "copilot", doneChan)
 	sub.Unsubscribe()
+	if waitErr != nil {
+		return waitErr
+	}
 
 	if finalErr != nil {
 		return fmt.Errorf("workflow execution failed: %w", finalErr)

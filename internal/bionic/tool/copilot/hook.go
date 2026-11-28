@@ -23,7 +23,7 @@ const (
 
 // hookConfig is the JSON structure written to ~/.copilot/hooks/domour-control.json.
 type hookConfig struct {
-	Version int                  `json:"version"`
+	Version int                    `json:"version"`
 	Hooks   map[string][]hookEntry `json:"hooks"`
 }
 
@@ -42,13 +42,13 @@ type HookServer struct {
 	listener net.Listener
 	addr     string
 
-	mu       sync.Mutex
-	events   []HookEvent // ring-buffer of recent hook events for observability
+	mu     sync.Mutex
+	events []HookEvent // ring-buffer of recent hook events for observability
 }
 
 // HookEvent records a single preToolUse or postToolUse call for audit/debugging.
 type HookEvent struct {
-	Kind      string    `json:"kind"`     // "preToolUse" | "postToolUse"
+	Kind      string    `json:"kind"` // "preToolUse" | "postToolUse"
 	ToolName  string    `json:"toolName"`
 	SessionID string    `json:"sessionId"`
 	Decision  string    `json:"decision,omitempty"` // only for preToolUse

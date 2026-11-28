@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/cloudwego/eino/schema"
 	"github.com/qtopie/domour/internal/app/assistant/shared"
@@ -117,14 +116,20 @@ func (s *AssistantService) Chat(ctx context.Context, req shared.MotorChatRequest
 		return nil
 	}
 
+	recalledMemory := s.applyPreTurnHooks(ctx, sessionID, userMessage)
+
 	// Normal Chat Generation
 	var finalContent string
 	var lastProvider, lastModel string
 
 	for attempt := 0; attempt < bioniccontext.MaxChatContextRefreshRounds; attempt++ {
 		snapshot := bioniccontext.LatestChatInterception(sessionID, req.Seq, nil)
+		sysPrompt := BuildChatSystemPrompt(ctx, toolMgr, userMessage, snapshot.Interception, req.SystemPromptOverride)
+		if recalledMemory != "" {
+			sysPrompt += "\n\n[Recalled Experience / Deep Memory]\n" + recalledMemory
+		}
 		messages := []*schema.Message{
-			schema.SystemMessage(BuildChatSystemPrompt(ctx, toolMgr, userMessage, snapshot.Interception, req.SystemPromptOverride)),
+			schema.SystemMessage(sysPrompt),
 		}
 		messages = append(messages, llm.HistoryToSchema(sess.History, sess.MemorySummary)...)
 		userMsg, err := llm.BuildUserInputMessage(
@@ -182,16 +187,11 @@ func (s *AssistantService) Chat(ctx context.Context, req shared.MotorChatRequest
 			return fmt.Errorf("start agent workflow: %w", err)
 		}
 
-		select {
-		case <-doneChan:
-		case <-ctx.Done():
-			sub.Unsubscribe()
-			return ctx.Err()
-		case <-time.After(5 * time.Minute):
-			sub.Unsubscribe()
-			return fmt.Errorf("agent workflow %s timed out waiting for stream completion", workflowID)
-		}
+		waitErr := s.waitForWorkflowStream(ctx, workflowID, "reply", doneChan)
 		sub.Unsubscribe()
+		if waitErr != nil {
+			return waitErr
+		}
 
 		if finalErr != nil {
 			return fmt.Errorf("workflow execution failed: %w", finalErr)

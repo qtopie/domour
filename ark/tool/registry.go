@@ -8,20 +8,41 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/qtopie/domour/ark/spi/security"
 )
 
 // Tool represents a custom tool definition that can be registered by other modules.
 type Tool struct {
-	Name        string
-	Description string
-	Parameters  string // Optional JSON parameters schema (raw JSON string)
-	Act         func(ctx context.Context, input map[string]interface{}) (string, error)
+	Name             string
+	Description      string
+	Parameters       string // Optional JSON parameters schema (raw JSON string)
+	Sensitivity      security.SensitivityLevel
+	RiskLevel        security.RiskLevel
+	RequiresApproval bool
+	SourceID         string
+	Act              func(ctx context.Context, input map[string]interface{}) (string, error)
 }
 
 var (
-	mu    sync.Mutex
-	tools []Tool
+	mu           sync.Mutex
+	tools        []Tool
+	securityGate security.SecurityGate
 )
+
+// SetSecurityGate registers the unified SecurityGate used before invoking sensitive public tools.
+func SetSecurityGate(g security.SecurityGate) {
+	mu.Lock()
+	defer mu.Unlock()
+	securityGate = g
+}
+
+// GetSecurityGate returns the active SecurityGate, or nil if none is registered.
+func GetSecurityGate() security.SecurityGate {
+	mu.Lock()
+	defer mu.Unlock()
+	return securityGate
+}
 
 // Register registers a public tool. If a tool with the same Name already exists, it is replaced.
 func Register(t Tool) {
@@ -69,7 +90,6 @@ func Unregister(name string) bool {
 	}
 	return false
 }
-
 
 // toolDef is a JSON-deserializable tool definition for loading from files.
 // The Act field is omitted — tools loaded from disk have no Go function

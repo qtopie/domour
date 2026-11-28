@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/cloudwego/eino/schema"
 	"github.com/qtopie/domour/internal/app/assistant/shared"
@@ -73,8 +72,12 @@ func (s *AssistantService) Autopilot(ctx context.Context, req shared.MotorAutopi
 	}
 
 	// Dynamic cognitive reasoning execution
+	sysPrompt := "You are Domour Autopilot. Design and execute the target goals step-by-step using tools. Do not hesitate to check system logs or files to confirm state before concluding."
+	if recalled := s.applyPreTurnHooks(ctx, sessionID, goal); recalled != "" {
+		sysPrompt += "\n\n[Recalled Experience / Deep Memory]\n" + recalled
+	}
 	messages := []*schema.Message{
-		schema.SystemMessage("You are Domour Autopilot. Design and execute the target goals step-by-step using tools. Do not hesitate to check system logs or files to confirm state before concluding."),
+		schema.SystemMessage(sysPrompt),
 	}
 	messages = append(messages, llm.HistoryToSchema(sess.History, sess.MemorySummary)...)
 	userMsg, err := llm.BuildUserInputMessage(
@@ -128,16 +131,11 @@ func (s *AssistantService) Autopilot(ctx context.Context, req shared.MotorAutopi
 		return shared.MotorAutopilotResponse{}, fmt.Errorf("start agent workflow: %w", err)
 	}
 
-	select {
-	case <-doneChan:
-	case <-ctx.Done():
-		sub.Unsubscribe()
-		return shared.MotorAutopilotResponse{}, ctx.Err()
-	case <-time.After(5 * time.Minute):
-		sub.Unsubscribe()
-		return shared.MotorAutopilotResponse{}, fmt.Errorf("agent workflow %s timed out waiting for stream completion", workflowID)
-	}
+	waitErr := s.waitForWorkflowStream(ctx, workflowID, "autopilot", doneChan)
 	sub.Unsubscribe()
+	if waitErr != nil {
+		return shared.MotorAutopilotResponse{}, waitErr
+	}
 
 	if finalErr != nil {
 		return shared.MotorAutopilotResponse{}, fmt.Errorf("workflow execution failed: %w", finalErr)
