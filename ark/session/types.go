@@ -26,6 +26,7 @@ type ProviderStat struct {
 type Session struct {
 	ID               string                    `json:"id"`
 	UserID           string                    `json:"user_id"`
+	Workspace        string                    `json:"workspace,omitempty"`
 	ActiveProvider   string                    `json:"active_provider,omitempty"`
 	ActiveModel      string                    `json:"active_model,omitempty"`
 	MemorySummary    string                    `json:"memory_summary,omitempty"`

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/cloudwego/eino/schema"
 	"github.com/qtopie/domour/internal/app/assistant/shared"
@@ -21,6 +22,8 @@ func (s *AssistantService) Copilot(ctx context.Context, req shared.MotorCopilotR
 	if err != nil {
 		return fmt.Errorf("get session: %w", err)
 	}
+	effectiveWorkspace := s.resolveSessionWorkspace(ctx, sessionID, &sess, req.Workspace)
+	ctx = ensureSessionContext(ctx, sessionID, effectiveWorkspace)
 
 	userMessage := strings.TrimSpace(req.Message)
 	if userMessage == "" {
@@ -77,7 +80,7 @@ func (s *AssistantService) Copilot(ctx context.Context, req shared.MotorCopilotR
 	}
 	messages = append(messages, llm.HistoryToSchema(sess.History, sess.MemorySummary)...)
 	userMsg, err := llm.BuildUserInputMessage(
-		BuildCopilotPrompt(userMessage, req.Workspace, req.Filename, req.CodeBefore, req.CodeAfter, req.CursorOffset),
+		BuildCopilotPrompt(userMessage, effectiveWorkspace, req.Filename, req.CodeBefore, req.CodeAfter, req.CursorOffset),
 		attachments,
 	)
 	if err != nil {
@@ -88,6 +91,7 @@ func (s *AssistantService) Copilot(ctx context.Context, req shared.MotorCopilotR
 	workflowID := fmt.Sprintf("copilot-%s-%d", sessionID, req.Seq)
 	topic := fmt.Sprintf("agent/workflow/%s/stream", workflowID)
 	doneChan := make(chan struct{})
+	var doneOnce sync.Once
 	var finalErr error
 
 	sub, err := s.eb.Subscribe(ctx, topic, func(data []byte) {
@@ -95,13 +99,14 @@ func (s *AssistantService) Copilot(ctx context.Context, req shared.MotorCopilotR
 		if err := json.Unmarshal(data, &event); err != nil {
 			return
 		}
-		_ = yield(event)
 		if event.Done {
 			if event.Err != nil {
 				finalErr = event.Err
 			}
-			close(doneChan)
+			doneOnce.Do(func() { close(doneChan) })
+			return
 		}
+		_ = yield(event)
 	})
 	if err != nil {
 		return fmt.Errorf("subscribe stream: %w", err)
@@ -109,6 +114,7 @@ func (s *AssistantService) Copilot(ctx context.Context, req shared.MotorCopilotR
 
 	input := engine.AgentWorkflowInput{
 		SessionID:   sessionID,
+		Workspace:   effectiveWorkspace,
 		Messages:    messages,
 		Provider:    brainClient.Provider(),
 		Model:       brainClient.Model(),

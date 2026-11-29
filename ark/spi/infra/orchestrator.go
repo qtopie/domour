@@ -17,6 +17,7 @@ type WorkflowState struct {
 // WorkflowInput defines the neutral execution parameters for an agent workflow run.
 type WorkflowInput struct {
 	SessionID   string                         `json:"session_id"`
+	Workspace   string                         `json:"workspace,omitempty"`
 	Messages    []*schema.Message              `json:"messages"`
 	Provider    string                         `json:"provider"`
 	Model       string                         `json:"model"`

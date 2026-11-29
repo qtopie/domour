@@ -266,7 +266,7 @@ func (s *AssistantService) GetSession(ctx context.Context, sessionID string) (se
 	}
 
 	sess, err := s.store.GetSession(ctx, sessionID)
-	if err == nil && len(sess.History) > 0 {
+	if err == nil && (len(sess.History) > 0 || strings.TrimSpace(sess.Workspace) != "") {
 		return sess, nil
 	}
 
@@ -276,6 +276,7 @@ func (s *AssistantService) GetSession(ctx context.Context, sessionID string) (se
 		info := infos[0]
 		loadedSess := session.Session{
 			ID:             info.SessionID,
+			Workspace:      sess.Workspace,
 			ActiveProvider: info.Provider,
 			ActiveModel:    info.Model,
 			History:        info.History,
@@ -408,16 +409,74 @@ func (s *AssistantService) RebindOptions(store session.Store, opts ...AssistantS
 	s.applyOrchestratorWrapper()
 }
 
+// GetSessionWorkspace returns the workspace directory persisted for the session.
+func (s *AssistantService) GetSessionWorkspace(ctx context.Context, sessionID string) (string, error) {
+	sess, err := s.GetSession(ctx, sessionID)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(sess.Workspace), nil
+}
+
+// SetSessionWorkspace updates and persists the workspace directory bound to the session.
+func (s *AssistantService) SetSessionWorkspace(ctx context.Context, sessionID, workspace string) error {
+	trimmed := strings.TrimSpace(workspace)
+	sess, err := s.GetSession(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	if sess.ID == "" {
+		sess.ID = sessionID
+	}
+	if sess.CreatedAt.IsZero() {
+		sess.CreatedAt = time.Now()
+	}
+	if strings.TrimSpace(sess.Workspace) == trimmed {
+		return nil
+	}
+	sess.Workspace = trimmed
+	sess.UpdatedAt = time.Now()
+	if s.store == nil {
+		return nil
+	}
+	return s.store.SaveSession(ctx, sess)
+}
+
+func (s *AssistantService) resolveSessionWorkspace(ctx context.Context, sessionID string, sess *session.Session, reqWorkspace string) string {
+	trimmed := strings.TrimSpace(reqWorkspace)
+	if trimmed != "" {
+		if sess != nil && strings.TrimSpace(sess.Workspace) != trimmed {
+			sess.Workspace = trimmed
+			sess.UpdatedAt = time.Now()
+			if sess.ID == "" {
+				sess.ID = sessionID
+			}
+			if sess.CreatedAt.IsZero() {
+				sess.CreatedAt = sess.UpdatedAt
+			}
+			if s.store != nil {
+				_ = s.store.SaveSession(ctx, *sess)
+			}
+		}
+		return trimmed
+	}
+	if sess != nil {
+		return strings.TrimSpace(sess.Workspace)
+	}
+	return ""
+}
+
 func ensureSessionContext(ctx context.Context, sessionID, workspace string) context.Context {
 	rmeta := providerruntime.RequestMetadataFromContext(ctx)
-	if rmeta.SessionID == sessionID && (workspace == "" || rmeta.Workspace != "") {
+	trimmedWS := strings.TrimSpace(workspace)
+	if rmeta.SessionID == sessionID && (trimmedWS == "" || rmeta.Workspace == trimmedWS) {
 		return ctx
 	}
 	if rmeta.SessionID == "" {
 		rmeta.SessionID = sessionID
 	}
-	if rmeta.Workspace == "" && workspace != "" {
-		rmeta.Workspace = strings.TrimSpace(workspace)
+	if trimmedWS != "" {
+		rmeta.Workspace = trimmedWS
 	}
 	if rmeta.Mode == "" {
 		rmeta.Mode = "balanced"

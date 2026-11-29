@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"strings"
 )
 
 // NewRuntimeInfoTool returns a ToolSpec for the 'runtime.info' internal tool.
@@ -13,6 +14,10 @@ func NewRuntimeInfoTool() ToolSpec {
 	return NewInternalTool("runtime.info", "Retrieve system runtime details (OS type, Architecture, CPU count, Go version, Hostname, Working directory)", func(ctx context.Context, command Command) (Result, error) {
 		hostname, _ := os.Hostname()
 		cwd, _ := os.Getwd()
+		ws := strings.TrimSpace(command.Meta["workspace"])
+		if ws == "" {
+			ws = cwd
+		}
 
 		info := map[string]interface{}{
 			"os":          runtime.GOOS,
@@ -21,6 +26,7 @@ func NewRuntimeInfoTool() ToolSpec {
 			"go_version":  runtime.Version(),
 			"hostname":    hostname,
 			"working_dir": cwd,
+			"workspace":   ws,
 		}
 
 		outputBytes, err := json.MarshalIndent(info, "", "  ")

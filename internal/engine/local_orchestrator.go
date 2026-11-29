@@ -14,6 +14,7 @@ import (
 
 	"github.com/cloudwego/eino/schema"
 	"github.com/qtopie/domour/ark/spi/cognition"
+	domourtelem "github.com/qtopie/domour/ark/telemetry"
 	"github.com/qtopie/domour/internal/app/assistant/shared"
 	"github.com/qtopie/domour/internal/bionic/tool"
 	"github.com/qtopie/domour/internal/cognitor/proxy"
@@ -60,8 +61,9 @@ type LocalOrchestrator struct {
 	states          map[string]*WorkflowState
 	doneChan        map[string]chan struct{}
 	cancels         map[string]context.CancelFunc
-	policies        map[cognition.ExecutionMode]cognition.ModeExecutionPolicy
-	episodeRecorder func(ctx context.Context, ep cognition.Episode)
+	policies           map[cognition.ExecutionMode]cognition.ModeExecutionPolicy
+	episodeRecorder    func(ctx context.Context, ep cognition.Episode)
+	trajectoryRecorder func(ctx context.Context, tr *domourtelem.AgentTrajectory)
 }
 
 // NewLocalOrchestrator creates a new local in-process orchestrator.
@@ -92,6 +94,13 @@ func (o *LocalOrchestrator) SetEpisodeRecorder(fn func(ctx context.Context, ep c
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.episodeRecorder = fn
+}
+
+// SetTrajectoryRecorder registers an optional callback for recording structured AgentTrajectory records.
+func (o *LocalOrchestrator) SetTrajectoryRecorder(fn func(ctx context.Context, tr *domourtelem.AgentTrajectory)) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.trajectoryRecorder = fn
 }
 
 func (o *LocalOrchestrator) effectivePolicy(stage string, reqOverride *cognition.ModeExecutionPolicy, toolTimeoutSec float64) cognition.ModeExecutionPolicy {
@@ -149,6 +158,12 @@ func (o *LocalOrchestrator) StartWorkflow(ctx context.Context, workflowID string
 	rmeta := providerruntime.RequestMetadataFromContext(ctx)
 	if rmeta.SessionID == "" && wfInput.SessionID != "" {
 		rmeta.SessionID = wfInput.SessionID
+	}
+	if rmeta.Workspace == "" && wfInput.Workspace != "" {
+		rmeta.Workspace = strings.TrimSpace(wfInput.Workspace)
+	}
+	if wfInput.Workspace == "" && rmeta.Workspace != "" {
+		wfInput.Workspace = strings.TrimSpace(rmeta.Workspace)
 	}
 	wfBase := providerruntime.WithRequestMetadata(context.WithoutCancel(ctx), rmeta)
 	policy := o.effectivePolicy(wfInput.Stage, wfInput.Policy, 0)
@@ -236,24 +251,32 @@ func (o *LocalOrchestrator) WaitForWorkflow(ctx context.Context, workflowID stri
 }
 
 // runReasoningLoop dispatches workflow execution to the configured reasoning strategy.
-func (o *LocalOrchestrator) runReasoningLoop(ctx context.Context, workflowID string, input AgentWorkflowInput) (*schema.Message, error) {
+func (o *LocalOrchestrator) runReasoningLoop(ctx context.Context, workflowID string, input AgentWorkflowInput) (res *schema.Message, err error) {
+	spanCtx, tracker := startTurnTrajectory(ctx, workflowID, input)
+	defer func() {
+		o.mu.RLock()
+		rec := o.trajectoryRecorder
+		o.mu.RUnlock()
+		tracker.finish(spanCtx, res, err, rec)
+	}()
+
 	reasoningMode := strings.ToLower(strings.TrimSpace(input.Reasoning))
 	switch reasoningMode {
 	case "simple":
-		return o.runSimpleLoop(ctx, workflowID, input)
+		return o.runSimpleLoop(spanCtx, workflowID, input, tracker)
 	case "planner":
-		return o.runPlannerLoop(ctx, workflowID, input)
+		return o.runPlannerLoop(spanCtx, workflowID, input, tracker)
 	case "react", "":
-		return o.runReActLoop(ctx, workflowID, input)
+		return o.runReActLoop(spanCtx, workflowID, input, tracker)
 	default:
 		orchLog.Info("runReasoningLoop: using default ReAct loop for reasoning mode", "mode", input.Reasoning)
-		return o.runReActLoop(ctx, workflowID, input)
+		return o.runReActLoop(spanCtx, workflowID, input, tracker)
 	}
 }
 
 // runSimpleLoop executes a single-turn reasoning strategy without multi-turn ReAct tool loops,
 // while still streaming response chunks when StreamFinal is enabled.
-func (o *LocalOrchestrator) runSimpleLoop(ctx context.Context, workflowID string, input AgentWorkflowInput) (*schema.Message, error) {
+func (o *LocalOrchestrator) runSimpleLoop(ctx context.Context, workflowID string, input AgentWorkflowInput, tracker *turnTrajectoryTracker) (*schema.Message, error) {
 	if o.cognitor == nil {
 		return nil, fmt.Errorf("cognitor client unavailable")
 	}
@@ -325,7 +348,7 @@ func (o *LocalOrchestrator) runSimpleLoop(ctx context.Context, workflowID string
 		return nil, fmt.Errorf("concat message chunks: %w", err)
 	}
 	if len(respMsg.ToolCalls) > 0 {
-		return o.runReActLoop(ctx, workflowID, input)
+		return o.runReActLoop(ctx, workflowID, input, tracker)
 	}
 	return respMsg, nil
 }
@@ -333,13 +356,13 @@ func (o *LocalOrchestrator) runSimpleLoop(ctx context.Context, workflowID string
 // runPlannerLoop executes a two-stage Plan-and-Execute reasoning strategy:
 // 1. Formulate a concise step-by-step tactical plan (emitting a "planning" thinking event).
 // 2. Inject the tactical plan into the system instructions and execute runReActLoop with tools.
-func (o *LocalOrchestrator) runPlannerLoop(ctx context.Context, workflowID string, input AgentWorkflowInput) (*schema.Message, error) {
+func (o *LocalOrchestrator) runPlannerLoop(ctx context.Context, workflowID string, input AgentWorkflowInput, tracker *turnTrajectoryTracker) (*schema.Message, error) {
 	if o.cognitor == nil {
 		return nil, fmt.Errorf("cognitor client unavailable")
 	}
 	brainClient, err := o.cognitor.GetClientWithOverride(ctx, input.Stage, input.Provider, input.Model)
 	if err != nil {
-		return o.runReActLoop(ctx, workflowID, input)
+		return o.runReActLoop(ctx, workflowID, input, tracker)
 	}
 
 	_ = brainClient.BindTools(nil)
@@ -390,11 +413,11 @@ func (o *LocalOrchestrator) runPlannerLoop(ctx context.Context, workflowID strin
 		input.Messages = updatedMessages
 	}
 
-	return o.runReActLoop(ctx, workflowID, input)
+	return o.runReActLoop(ctx, workflowID, input, tracker)
 }
 
 // runReActLoop executes the standard Reasoning + Acting (ReAct) tool-calling loop.
-func (o *LocalOrchestrator) runReActLoop(ctx context.Context, workflowID string, input AgentWorkflowInput) (*schema.Message, error) {
+func (o *LocalOrchestrator) runReActLoop(ctx context.Context, workflowID string, input AgentWorkflowInput, tracker *turnTrajectoryTracker) (*schema.Message, error) {
 	orchLog.Info("runReActLoop: resolving brain client",
 		"workflow_id", workflowID,
 		"requested_provider", input.Provider,
@@ -466,6 +489,7 @@ func (o *LocalOrchestrator) runReActLoop(ctx context.Context, workflowID string,
 	breakerReason := ""
 
 	for loop := 0; loop < maxLoops; loop++ {
+		tracker.loopCount = loop + 1
 		if o.executor != nil {
 			if toolMgr := o.executor.ToolManager(); toolMgr != nil {
 				if activePrompt := toolMgr.ActiveSkillPromptForContext(ctx); activePrompt != "" {
@@ -484,8 +508,10 @@ func (o *LocalOrchestrator) runReActLoop(ctx context.Context, workflowID string,
 		}
 
 		orchLog.Info("runReActLoop: calling Stream", "workflow_id", workflowID, "loop", loop, "message_count", len(messages))
-		sr, err := brainClient.Chat.Stream(ctx, messages)
+		chatCtx, chatSpan, chatStart := tracker.startChatSpan(ctx, brainClient.Provider(), brainClient.Model())
+		sr, err := brainClient.Chat.Stream(chatCtx, messages)
 		if err != nil {
+			tracker.endChatSpan(chatSpan, loop+1, brainClient.Provider(), brainClient.Model(), chatStart, nil, err)
 			orchLog.Error("runReActLoop: Stream call failed", "workflow_id", workflowID, "loop", loop, "error", err)
 			if strings.Contains(err.Error(), "model output must contain either output text or tool calls") {
 				return nil, fmt.Errorf("本地模型返回了空响应，这通常发生在模型正在加载或上下文过长时。请稍后再试。(model=%s)", brainClient.Model())
@@ -493,7 +519,9 @@ func (o *LocalOrchestrator) runReActLoop(ctx context.Context, workflowID string,
 			return nil, err
 		}
 		if sr == nil {
-			return nil, fmt.Errorf("model client returned nil StreamReader")
+			nilErr := fmt.Errorf("model client returned nil StreamReader")
+			tracker.endChatSpan(chatSpan, loop+1, brainClient.Provider(), brainClient.Model(), chatStart, nil, nilErr)
+			return nil, nilErr
 		}
 		orchLog.Info("runReActLoop: Stream started, receiving chunks", "workflow_id", workflowID, "loop", loop)
 
@@ -510,6 +538,7 @@ func (o *LocalOrchestrator) runReActLoop(ctx context.Context, workflowID string,
 			if recvErr != nil {
 				orchLog.Error("runReActLoop: recv error during streaming", "workflow_id", workflowID, "loop", loop, "error", recvErr)
 				sr.Close()
+				tracker.endChatSpan(chatSpan, loop+1, brainClient.Provider(), brainClient.Model(), chatStart, nil, recvErr)
 				return nil, recvErr
 			}
 
@@ -532,11 +561,15 @@ func (o *LocalOrchestrator) runReActLoop(ctx context.Context, workflowID string,
 						},
 						Meta: meta,
 					}); err != nil {
+						sr.Close()
+						tracker.endChatSpan(chatSpan, loop+1, brainClient.Provider(), brainClient.Model(), chatStart, nil, err)
 						return nil, err
 					}
 				}
 				if chunk.Content != "" {
 					if err := thinkParser.Feed(chunk.Content, input.Stage, brainClient, yield); err != nil {
+						sr.Close()
+						tracker.endChatSpan(chatSpan, loop+1, brainClient.Provider(), brainClient.Model(), chatStart, nil, err)
 						return nil, err
 					}
 				}
@@ -544,6 +577,8 @@ func (o *LocalOrchestrator) runReActLoop(ctx context.Context, workflowID string,
 		}
 		if input.StreamFinal && !isToolCall {
 			if err := thinkParser.Flush(input.Stage, brainClient, yield); err != nil {
+				sr.Close()
+				tracker.endChatSpan(chatSpan, loop+1, brainClient.Provider(), brainClient.Model(), chatStart, nil, err)
 				return nil, err
 			}
 		}
@@ -552,8 +587,11 @@ func (o *LocalOrchestrator) runReActLoop(ctx context.Context, workflowID string,
 
 		respMsg, err := schema.ConcatMessages(chunks)
 		if err != nil {
-			return nil, fmt.Errorf("concat message chunks: %w", err)
+			concatErr := fmt.Errorf("concat message chunks: %w", err)
+			tracker.endChatSpan(chatSpan, loop+1, brainClient.Provider(), brainClient.Model(), chatStart, nil, concatErr)
+			return nil, concatErr
 		}
+		tracker.endChatSpan(chatSpan, loop+1, brainClient.Provider(), brainClient.Model(), chatStart, respMsg, nil)
 
 		if len(respMsg.ToolCalls) == 0 {
 			return respMsg, nil
@@ -583,15 +621,30 @@ func (o *LocalOrchestrator) runReActLoop(ctx context.Context, workflowID string,
 
 			var args map[string]interface{}
 			var observation string
+			var toolErr error
+			var isWatchdog bool
 
-			startTime := time.Now()
+			toolSpanCtx, toolSpan, startTime := tracker.startToolSpan(ctx, originalName, tc.ID)
 			if err := json.Unmarshal([]byte(tc.Function.Arguments), &args); err != nil {
+				toolErr = err
 				observation = fmt.Sprintf("Error parsing tool arguments: %v", err)
 			} else {
+				cmdMeta := map[string]string{}
+				ws := strings.TrimSpace(input.Workspace)
+				if ws == "" {
+					ws = strings.TrimSpace(providerruntime.RequestMetadataFromContext(ctx).Workspace)
+				}
+				if ws != "" {
+					cmdMeta["workspace"] = ws
+				}
+				if sid := strings.TrimSpace(input.SessionID); sid != "" {
+					cmdMeta["session_id"] = sid
+				}
 				cmd := tool.Command{
 					ID:     tc.ID,
 					Action: originalName,
 					Input:  args,
+					Meta:   cmdMeta,
 				}
 				var res tool.Result
 				var toolTimeoutSec float64
@@ -608,7 +661,7 @@ func (o *LocalOrchestrator) runReActLoop(ctx context.Context, workflowID string,
 					}
 				}
 				toolPolicy := o.effectivePolicy(input.Stage, input.Policy, toolTimeoutSec)
-				toolCtx := tool.WithCLIWatchdogTimeouts(ctx, toolPolicy.ToolIdleTimeout, toolPolicy.ToolHardTimeout)
+				toolCtx := tool.WithCLIWatchdogTimeouts(toolSpanCtx, toolPolicy.ToolIdleTimeout, toolPolicy.ToolHardTimeout)
 				var toolCancel context.CancelFunc
 				if toolPolicy.ToolHardTimeout > 0 {
 					toolCtx, toolCancel = context.WithTimeout(toolCtx, toolPolicy.ToolHardTimeout)
@@ -624,11 +677,13 @@ func (o *LocalOrchestrator) runReActLoop(ctx context.Context, workflowID string,
 				}
 
 				if err != nil {
+					toolErr = err
 					if ctx.Err() != nil {
+						tracker.endToolSpan(toolSpan, loop+1, originalName, tc.ID, tc.Function.Arguments, "", startTime, ctx.Err(), false)
 						return nil, ctx.Err()
 					}
 					var wErr *tool.WatchdogTimeoutError
-					isWatchdog := errors.As(err, &wErr) || errors.Is(err, context.DeadlineExceeded)
+					isWatchdog = errors.As(err, &wErr) || errors.Is(err, context.DeadlineExceeded)
 					if isWatchdog {
 						sameToolTimeouts[originalName]++
 						consecutiveToolErrors++
@@ -686,6 +741,7 @@ func (o *LocalOrchestrator) runReActLoop(ctx context.Context, workflowID string,
 			duration := time.Since(startTime).Milliseconds()
 
 			boundedObs := BoundToolObservation(observation, MaxToolObservationRunes)
+			tracker.endToolSpan(toolSpan, loop+1, originalName, tc.ID, tc.Function.Arguments, boundedObs, startTime, toolErr, isWatchdog)
 
 			_ = yield(shared.MotorStreamEvent{
 				Stage:   "motor",
@@ -715,6 +771,10 @@ func (o *LocalOrchestrator) runReActLoop(ctx context.Context, workflowID string,
 				"workflow_id", workflowID, "reason", breakerReason, "session_id", input.SessionID)
 			break
 		}
+	}
+
+	if !breakerTriggered {
+		tracker.hitMaxLoops = true
 	}
 
 	// When maxLoops or circuit breaker is reached, attempt a graceful final synthesis pass without tools.

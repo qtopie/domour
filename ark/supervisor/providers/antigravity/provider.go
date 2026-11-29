@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -555,23 +556,37 @@ func (p *AntigravityProvider) SpawnSession(ctx context.Context, req supervisor.S
 				args = append(args, "--model", req.Model)
 			}
 
-			cmd, _ := supervisor.WrapCommandWithVProxy(ctx, agyPath, args, supervisor.LaunchOptions{
+			// Use WithoutCancel so async CLI spawns survive short-lived RPC/tool request contexts.
+			cmd, cleanup := supervisor.WrapCommandWithVProxy(context.WithoutCancel(ctx), agyPath, args, supervisor.LaunchOptions{
 				Workspace: req.Workspace,
 				UseVProxy: req.UseVProxy,
 				VProxyBin: req.VProxyBin,
 			})
+			supervisor.DetachProcessGroup(cmd)
 			if err := cmd.Start(); err == nil {
 				pid := 0
 				if cmd.Process != nil {
 					pid = cmd.Process.Pid
 				}
+				go func() {
+					_ = cmd.Wait()
+					if cleanup != nil {
+						cleanup()
+					}
+				}()
+
+				sessionID := resolveSpawnedSessionID(ctx, pid, req.Workspace, 6*time.Second)
 
 				return &supervisor.SpawnResult{
-					PID:      pid,
-					Mode:     "cli_spawn",
-					Provider: ProviderName,
-					Args:     args,
+					SessionID: sessionID,
+					PID:       pid,
+					Mode:      "cli_spawn",
+					Provider:  ProviderName,
+					Args:      args,
 				}, nil
+			}
+			if cleanup != nil {
+				cleanup()
 			}
 		}
 	}
@@ -630,11 +645,13 @@ func (p *AntigravityProvider) InstructSession(ctx context.Context, req superviso
 		})
 		if err == nil {
 			cmd := exec.Command(agyPath, resumeArgs...)
+			supervisor.DetachProcessGroup(cmd)
 			if err := cmd.Start(); err == nil {
 				pid := 0
 				if cmd.Process != nil {
 					pid = cmd.Process.Pid
 				}
+				go func() { _ = cmd.Wait() }()
 				return &supervisor.InstructResult{
 					SessionID:   req.SessionID,
 					Status:      "resumed",
@@ -666,4 +683,77 @@ func (p *AntigravityProvider) InstructSession(ctx context.Context, req superviso
 	}
 
 	return nil, fmt.Errorf("failed to instruct session %s: neither agentapi, agy CLI nor IDE available", req.SessionID)
+}
+
+// resolveSpawnedSessionID 在 cli_spawn 拉起后短时轮询发现由该进程（或其 vproxy 子进程）创建的会话 ID，
+// 以便上层监工工具可直接拿到 session_id 衔接 cosmos.agent_inspect / cosmos.agent_instruct。
+func resolveSpawnedSessionID(ctx context.Context, rootPID int, workspace string, timeout time.Duration) string {
+	if rootPID <= 0 || timeout <= 0 {
+		return ""
+	}
+	deadline := time.Now().Add(timeout)
+	cleanWS := filepath.Clean(workspace)
+
+	for {
+		sessions, err := DiscoverRunningSessions()
+		if err == nil {
+			for _, info := range sessions {
+				if info == nil || info.Process == nil || info.Process.ID == "" {
+					continue
+				}
+				p := info.Process
+				if p.PID == rootPID || isDescendantPID(p.PID, rootPID) {
+					return p.ID
+				}
+				if cleanWS != "" && cleanWS != "." && filepath.Clean(p.Workspace) == cleanWS && p.PID > 0 {
+					return p.ID
+				}
+			}
+		}
+
+		if time.Now().After(deadline) {
+			return ""
+		}
+		select {
+		case <-ctx.Done():
+			return ""
+		case <-time.After(150 * time.Millisecond):
+		}
+	}
+}
+
+func isDescendantPID(pid, ancestorPID int) bool {
+	if pid <= 0 || ancestorPID <= 0 {
+		return false
+	}
+	cur := pid
+	for depth := 0; depth < 4 && cur > 1; depth++ {
+		ppid, ok := readPPID(cur)
+		if !ok || ppid <= 0 {
+			return false
+		}
+		if ppid == ancestorPID {
+			return true
+		}
+		cur = ppid
+	}
+	return false
+}
+
+func readPPID(pid int) (int, bool) {
+	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
+	if err != nil {
+		return 0, false
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.HasPrefix(line, "PPid:") {
+			val := strings.TrimSpace(strings.TrimPrefix(line, "PPid:"))
+			ppid, err := strconv.Atoi(val)
+			if err == nil {
+				return ppid, true
+			}
+			return 0, false
+		}
+	}
+	return 0, false
 }

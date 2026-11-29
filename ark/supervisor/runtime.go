@@ -44,6 +44,18 @@ func (s *defaultSupervisor) DiscoverSessions(ctx context.Context) ([]*AgentProce
 	return results, nil
 }
 
+func (s *defaultSupervisor) resolveProviderLocked(name string) AgentProvider {
+	if p, ok := s.providers[name]; ok {
+		return p
+	}
+	for _, p := range s.providers {
+		if MatchProviderNameOrAlias(p.Name(), name) {
+			return p
+		}
+	}
+	return nil
+}
+
 // SpawnSession 统一拉起全新的 Agent 任务，多阶梯自适应判定
 func (s *defaultSupervisor) SpawnSession(ctx context.Context, req SpawnRequest) (*SpawnResult, error) {
 	if strings.TrimSpace(req.Prompt) == "" {
@@ -53,7 +65,7 @@ func (s *defaultSupervisor) SpawnSession(ctx context.Context, req SpawnRequest) 
 	s.mu.RLock()
 	var targetProvider AgentProvider
 	if req.Provider != "" {
-		targetProvider = s.providers[req.Provider]
+		targetProvider = s.resolveProviderLocked(req.Provider)
 	} else {
 		// 默认优先选择 antigravity，或者列表中的首个 provider
 		if p, ok := s.providers["antigravity"]; ok {
@@ -98,7 +110,7 @@ func (s *defaultSupervisor) InstructSession(ctx context.Context, req InstructReq
 	s.mu.RLock()
 	var targetProvider AgentProvider
 	if req.Provider != "" {
-		targetProvider = s.providers[req.Provider]
+		targetProvider = s.resolveProviderLocked(req.Provider)
 	} else {
 		// 自动探测该 sessionID 归属的 provider
 		for _, p := range s.providers {

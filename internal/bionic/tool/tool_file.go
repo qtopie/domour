@@ -4,16 +4,29 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 )
+
+func resolveToolPath(rawPath string, meta map[string]string) string {
+	cleaned := strings.TrimSpace(rawPath)
+	if cleaned == "" || filepath.IsAbs(cleaned) {
+		return cleaned
+	}
+	if ws := strings.TrimSpace(meta["workspace"]); ws != "" {
+		return filepath.Join(ws, cleaned)
+	}
+	return cleaned
+}
 
 // NewFileEditLinesTool returns a ToolSpec for the 'file.edit_lines' internal tool.
 func NewFileEditLinesTool() ToolSpec {
 	return NewInternalTool("file.edit_lines", "Surgically replace a range of lines in a file (1-based index)", func(ctx context.Context, command Command) (Result, error) {
-		path, ok := command.Input["path"].(string)
-		if !ok || strings.TrimSpace(path) == "" {
+		rawPath, ok := command.Input["path"].(string)
+		if !ok || strings.TrimSpace(rawPath) == "" {
 			return Result{}, fmt.Errorf("path is required for file.edit_lines")
 		}
+		path := resolveToolPath(rawPath, command.Meta)
 
 		startLineRaw, _ := command.Input["start_line"]
 		endLineRaw, _ := command.Input["end_line"]
@@ -70,10 +83,11 @@ func NewFileEditLinesTool() ToolSpec {
 // NewFileReplaceTool returns a ToolSpec for the 'file.replace' internal tool.
 func NewFileReplaceTool() ToolSpec {
 	return NewInternalTool("file.replace", "Replace an exact string block in a file (fails if ambiguous)", func(ctx context.Context, command Command) (Result, error) {
-		path, ok := command.Input["path"].(string)
-		if !ok || strings.TrimSpace(path) == "" {
+		rawPath, ok := command.Input["path"].(string)
+		if !ok || strings.TrimSpace(rawPath) == "" {
 			return Result{}, fmt.Errorf("path is required for file.replace")
 		}
+		path := resolveToolPath(rawPath, command.Meta)
 
 		oldStr, ok := command.Input["old"].(string)
 		if !ok || oldStr == "" {

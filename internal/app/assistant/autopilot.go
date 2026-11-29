@@ -21,6 +21,8 @@ func (s *AssistantService) Autopilot(ctx context.Context, req shared.MotorAutopi
 	if err != nil {
 		return shared.MotorAutopilotResponse{}, fmt.Errorf("get session: %w", err)
 	}
+	effectiveWorkspace := s.resolveSessionWorkspace(ctx, sessionID, &sess, req.Workspace)
+	ctx = ensureSessionContext(ctx, sessionID, effectiveWorkspace)
 
 	goal := strings.TrimSpace(req.Goal)
 	if goal == "" {
@@ -59,7 +61,7 @@ func (s *AssistantService) Autopilot(ctx context.Context, req shared.MotorAutopi
 
 	// If it's a simple info check task, run simple direct response
 	if isSimpleAutopilot(goal, req.Constraints, req.MaxSteps) {
-		resultText := buildSimpleAutopilotResult(goal, req.Workspace, req.Constraints, req.MaxSteps)
+		resultText := buildSimpleAutopilotResult(goal, effectiveWorkspace, req.Constraints, req.MaxSteps)
 		_ = s.AppendHistoryWithMeta(ctx, sessionID, "assistant", resultText, "local-motor", "direct")
 		return shared.MotorAutopilotResponse{
 			Status: "completed",
@@ -81,7 +83,7 @@ func (s *AssistantService) Autopilot(ctx context.Context, req shared.MotorAutopi
 	}
 	messages = append(messages, llm.HistoryToSchema(sess.History, sess.MemorySummary)...)
 	userMsg, err := llm.BuildUserInputMessage(
-		BuildAutopilotPrompt(goal, req.Workspace, req.Constraints, req.MaxSteps),
+		BuildAutopilotPrompt(goal, effectiveWorkspace, req.Constraints, req.MaxSteps),
 		attachments,
 	)
 	if err != nil {
@@ -117,6 +119,7 @@ func (s *AssistantService) Autopilot(ctx context.Context, req shared.MotorAutopi
 
 	input := engine.AgentWorkflowInput{
 		SessionID:   sessionID,
+		Workspace:   effectiveWorkspace,
 		Messages:    messages,
 		Provider:    brainClient.Provider(),
 		Model:       brainClient.Model(),
