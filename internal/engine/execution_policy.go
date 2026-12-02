@@ -47,7 +47,7 @@ func DefaultModeExecutionPolicy(mode cognition.ExecutionMode) cognition.ModeExec
 			Mode:                      cognition.ModeChat,
 			ToolIdleTimeout:           20 * time.Second,
 			ToolHardTimeout:           45 * time.Second,
-			WorkflowTimeout:           3 * time.Minute,
+			WorkflowTimeout:           5 * time.Minute,
 			SameToolTimeoutBreaker:    2,
 			ConsecutiveFailureBreaker: 3,
 		}

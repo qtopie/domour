@@ -14,7 +14,7 @@ func TestResolveModeExecutionPolicy_Precedence(t *testing.T) {
 	copilotDef := ResolveModeExecutionPolicy("copilot", nil, nil, nil, 0)
 	autopilotDef := ResolveModeExecutionPolicy("autopilot", nil, nil, nil, 0)
 
-	if chatDef.ToolIdleTimeout != 20*time.Second || chatDef.WorkflowTimeout != 3*time.Minute {
+	if chatDef.ToolIdleTimeout != 20*time.Second || chatDef.WorkflowTimeout != 5*time.Minute {
 		t.Fatalf("unexpected chat defaults: %+v", chatDef)
 	}
 	if copilotDef.ToolIdleTimeout != 60*time.Second || copilotDef.WorkflowTimeout != 15*time.Minute {
