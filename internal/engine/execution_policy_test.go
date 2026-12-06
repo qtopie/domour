@@ -60,3 +60,60 @@ func TestResolveModeExecutionPolicy_Precedence(t *testing.T) {
 		t.Fatalf("expected tool timeout 5s to cap both hard and idle, got %+v", fromTool)
 	}
 }
+
+// [SPEC-DOMOUR-COG-008] Reset thresholds follow 4-level precedence and default to 0.
+func TestResolveModeExecutionPolicy_ResetThresholds(t *testing.T) {
+	// 1. Defaults are 0 (disabled) across all modes.
+	for _, stage := range []string{"chat", "copilot", "autopilot"} {
+		def := ResolveModeExecutionPolicy(stage, nil, nil, nil, 0)
+		if def.SessionResetDuration != 0 || def.MaxTurnsBeforeReset != 0 {
+			t.Fatalf("expected reset defaults to be 0 for %s, got %+v", stage, def)
+		}
+	}
+
+	// 2. Runtime policy overrides default; config "0" explicitly disables runtime duration.
+	rtPolicies := map[cognition.ExecutionMode]cognition.ModeExecutionPolicy{
+		cognition.ModeAutopilot: {
+			SessionResetDuration: 30 * time.Minute,
+			MaxTurnsBeforeReset:  20,
+		},
+	}
+	fromRT := ResolveModeExecutionPolicy("autopilot", nil, nil, rtPolicies, 0)
+	if fromRT.SessionResetDuration != 30*time.Minute || fromRT.MaxTurnsBeforeReset != 20 {
+		t.Fatalf("expected runtime reset policy, got %+v", fromRT)
+	}
+
+	zeroTurns := 0
+	cfgDisable := map[string]config.ExecutionPolicyConfig{
+		"autopilot": {
+			SessionResetDuration: "0",
+			MaxTurnsBeforeReset:  &zeroTurns,
+		},
+	}
+	disabled := ResolveModeExecutionPolicy("autopilot", nil, cfgDisable, rtPolicies, 0)
+	if disabled.SessionResetDuration != 0 || disabled.MaxTurnsBeforeReset != 0 {
+		t.Fatalf("expected config explicit 0 to disable runtime reset thresholds, got %+v", disabled)
+	}
+
+	// 3. Config overrides runtime; request override beats config.
+	tenTurns := 10
+	cfgPolicies := map[string]config.ExecutionPolicyConfig{
+		"copilot": {
+			SessionResetDuration: "15m",
+			MaxTurnsBeforeReset:  &tenTurns,
+		},
+	}
+	fromCfg := ResolveModeExecutionPolicy("copilot", nil, cfgPolicies, rtPolicies, 0)
+	if fromCfg.SessionResetDuration != 15*time.Minute || fromCfg.MaxTurnsBeforeReset != 10 {
+		t.Fatalf("expected config reset thresholds, got %+v", fromCfg)
+	}
+
+	reqOverride := &cognition.ModeExecutionPolicy{
+		SessionResetDuration: 5 * time.Minute,
+		MaxTurnsBeforeReset:  4,
+	}
+	fromReq := ResolveModeExecutionPolicy("copilot", reqOverride, cfgPolicies, rtPolicies, 0)
+	if fromReq.SessionResetDuration != 5*time.Minute || fromReq.MaxTurnsBeforeReset != 4 {
+		t.Fatalf("expected request override to win, got %+v", fromReq)
+	}
+}

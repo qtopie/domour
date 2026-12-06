@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/cloudwego/eino/schema"
 	"github.com/qtopie/domour/internal/app/assistant/shared"
@@ -14,6 +15,7 @@ import (
 )
 
 func (s *AssistantService) Autopilot(ctx context.Context, req shared.MotorAutopilotRequest, provider, model string, attachments []shared.BrainAttachment) (shared.MotorAutopilotResponse, error) {
+	turnStart := time.Now()
 	sessionID := req.SessionID
 	ctx = ensureSessionContext(ctx, sessionID, req.Workspace)
 
@@ -75,6 +77,9 @@ func (s *AssistantService) Autopilot(ctx context.Context, req shared.MotorAutopi
 
 	// Dynamic cognitive reasoning execution
 	sysPrompt := "You are Domour Autopilot. Design and execute the target goals step-by-step using tools. Do not hesitate to check system logs or files to confirm state before concluding."
+	if s.engine != nil && s.engine.Executor() != nil {
+		sysPrompt = AppendSkillPrompts(ctx, s.engine.Executor().ToolManager(), sysPrompt, goal)
+	}
 	if recalled := s.applyPreTurnHooks(ctx, sessionID, goal); recalled != "" {
 		sysPrompt += "\n\n[Recalled Experience / Deep Memory]\n" + recalled
 	}
@@ -168,7 +173,31 @@ func (s *AssistantService) Autopilot(ctx context.Context, req shared.MotorAutopi
 		}, nil
 	}
 
-	_ = s.AppendHistoryWithMeta(ctx, sessionID, "assistant", resp.Content, resp.Provider, resp.Model)
+	_ = s.AppendHistoryWithSticky(ctx, sessionID, "assistant", resp.Content, resp.Provider, resp.Model, !isTemporaryRouteDecision(routeDec))
+
+	policy := s.resolveModePolicy("autopilot")
+	turns := 0
+	if s.store != nil {
+		if updatedSess, gErr := s.GetSession(ctx, sessionID); gErr == nil {
+			turns = len(updatedSess.History)
+		}
+	}
+	if triggered, cpReason := shouldTriggerSessionCheckpoint(policy, turns, time.Since(turnStart)); triggered {
+		if cpPath, cpErr := s.checkpointAndResetSessionUnlocked(ctx, sessionID, effectiveWorkspace, goal, resp.Content, cpReason); cpErr == nil {
+			return shared.MotorAutopilotResponse{
+				Status: "checkpointed",
+				Result: resp.Content,
+				Meta: map[string]string{
+					"provider":          resp.Provider,
+					"model":             resp.Model,
+					"mode":              "brain-assisted",
+					"checkpoint_path":   cpPath,
+					"checkpoint_reason": cpReason,
+					"workspace":         effectiveWorkspace,
+				},
+			}, nil
+		}
+	}
 
 	return shared.MotorAutopilotResponse{
 		Status: "completed",

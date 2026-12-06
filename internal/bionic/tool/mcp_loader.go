@@ -3,16 +3,23 @@ package tool
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/cloudwego/eino/schema"
 	"github.com/qtopie/domour/internal/config"
 	"github.com/qtopie/domour/internal/infra/mcp"
 )
+
+var mcpInitTimeout = 10 * time.Second
 
 // mcpClientAdapter wraps mcp.Client to implement MCPToolClient
 type mcpClientAdapter struct {
@@ -190,48 +197,124 @@ func (m *Manager) loadMCPServers(ctx context.Context) error {
 
 	// 2. Initialize each server
 	for serverName, serverCfg := range mergedServers {
-		var client mcp.Client
-		switch serverCfg.Type {
-		case "stdio":
-			client = mcp.NewStdioClient(serverCfg.Command, serverCfg.Args, serverCfg.Env)
-		case "sse":
-			client = mcp.NewSSEClient(serverCfg.URL)
-		default:
-			slog.Warn("Unsupported MCP server type", "server", serverName, "type", serverCfg.Type)
-			continue
-		}
-
-		slog.Info("Initializing MCP server connection", "server", serverName, "type", serverCfg.Type)
-		if err := client.Initialize(ctx); err != nil {
-			slog.Error("Failed to initialize MCP server", "server", serverName, "error", err)
-			continue
-		}
-
-		tools, err := client.ListTools(ctx)
-		if err != nil {
-			client.Close()
-			slog.Error("Failed to list tools from MCP server", "server", serverName, "error", err)
-			continue
-		}
-
-		slog.Info("Successfully fetched tools from MCP server", "server", serverName, "count", len(tools))
-		for _, t := range tools {
-			qualifiedName := fmt.Sprintf("%s.%s", serverName, t.Name)
-			params := ConvertJSONSchemaToEinoParams(t.InputSchema)
-
-			err := m.Register(NewMCPToolWithParams(qualifiedName, t.Name, t.Description, params, func(ctx context.Context) (MCPToolClient, error) {
-				return &mcpClientAdapter{client: client}, nil
-			}))
-			if err != nil {
-				client.Close()
-				slog.Error("Failed to register MCP tool", "tool", qualifiedName, "error", err)
-				break
-			}
-			slog.Debug("Registered MCP tool", "name", qualifiedName, "description", t.Description)
-		}
+		m.loadSingleMCPServer(ctx, serverName, serverCfg)
 	}
 
 	return nil
+}
+
+// ResolveMCPServerType normalizes the configured MCP transport type or infers it from command/url.
+func ResolveMCPServerType(cfg config.MCPServerConfig) string {
+	t := strings.ToLower(strings.TrimSpace(cfg.Type))
+	switch t {
+	case "http", "streamable_http", "streamable-http", "streamablehttp":
+		return "streamable-http"
+	case "sse":
+		return "sse"
+	case "stdio":
+		return "stdio"
+	}
+	if t != "" {
+		return t
+	}
+	if strings.TrimSpace(cfg.Command) != "" {
+		return "stdio"
+	}
+	rawURL := strings.TrimSpace(cfg.URL)
+	if rawURL != "" {
+		path := rawURL
+		if parsed, err := url.Parse(rawURL); err == nil && parsed.Path != "" {
+			path = parsed.Path
+		}
+		normalizedPath := strings.ToLower(strings.TrimRight(path, "/"))
+		if strings.HasSuffix(normalizedPath, "/sse") {
+			return "sse"
+		}
+		return "streamable-http"
+	}
+	return ""
+}
+
+func (m *Manager) loadSingleMCPServer(ctx context.Context, serverName string, serverCfg config.MCPServerConfig) {
+	serverType := ResolveMCPServerType(serverCfg)
+	command := strings.TrimSpace(serverCfg.Command)
+	endpointURL := strings.TrimSpace(serverCfg.URL)
+
+	var client mcp.Client
+	switch serverType {
+	case "stdio":
+		if command == "" {
+			slog.Warn("Skipping MCP server with empty command", "server", serverName, "type", serverType)
+			return
+		}
+		client = mcp.NewStdioClient(command, serverCfg.Args, serverCfg.Env)
+	case "sse":
+		if endpointURL == "" {
+			slog.Warn("Skipping MCP server with empty URL", "server", serverName, "type", serverType)
+			return
+		}
+		client = mcp.NewSSEClient(endpointURL)
+	case "streamable-http":
+		if endpointURL == "" {
+			slog.Warn("Skipping MCP server with empty URL", "server", serverName, "type", serverType)
+			return
+		}
+		client = mcp.NewStreamableHTTPClient(endpointURL, serverCfg.Headers)
+	case "":
+		slog.Warn("Skipping invalid MCP server configuration (missing command and url)", "server", serverName)
+		return
+	default:
+		slog.Warn("Unsupported MCP server type", "server", serverName, "type", serverType)
+		return
+	}
+
+	initCtx, cancel := context.WithTimeout(ctx, mcpInitTimeout)
+	defer cancel()
+
+	slog.Info("Initializing MCP server connection", "server", serverName, "type", serverType)
+	if err := client.Initialize(initCtx); err != nil {
+		_ = client.Close()
+		if isMCPUnreachableError(err) {
+			slog.Warn("MCP server unreachable, skipping", "server", serverName, "type", serverType, "url", endpointURL, "error", err)
+		} else {
+			slog.Error("Failed to initialize MCP server", "server", serverName, "type", serverType, "error", err)
+		}
+		return
+	}
+
+	tools, err := client.ListTools(initCtx)
+	if err != nil {
+		_ = client.Close()
+		slog.Error("Failed to list tools from MCP server", "server", serverName, "type", serverType, "error", err)
+		return
+	}
+
+	slog.Info("Successfully fetched tools from MCP server", "server", serverName, "type", serverType, "count", len(tools))
+	for _, t := range tools {
+		qualifiedName := fmt.Sprintf("%s.%s", serverName, t.Name)
+		params := ConvertJSONSchemaToEinoParams(t.InputSchema)
+
+		err := m.Register(NewMCPToolWithParams(qualifiedName, t.Name, t.Description, params, func(ctx context.Context) (MCPToolClient, error) {
+			return &mcpClientAdapter{client: client}, nil
+		}))
+		if err != nil {
+			_ = client.Close()
+			slog.Error("Failed to register MCP tool", "tool", qualifiedName, "error", err)
+			break
+		}
+		slog.Debug("Registered MCP tool", "name", qualifiedName, "description", t.Description)
+	}
+}
+
+func isMCPUnreachableError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, syscall.ECONNREFUSED) {
+		return true
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr)
 }
 
 func loadMCPServerMap(data []byte, target map[string]config.MCPServerConfig) {
@@ -240,9 +323,6 @@ func loadMCPServerMap(data []byte, target map[string]config.MCPServerConfig) {
 	}
 	if err := json.Unmarshal(data, &mcpWrap); err == nil && len(mcpWrap.MCPServers) > 0 {
 		for name, sCfg := range mcpWrap.MCPServers {
-			if sCfg.Type == "" {
-				sCfg.Type = "stdio"
-			}
 			target[name] = sCfg
 		}
 		return
@@ -251,9 +331,6 @@ func loadMCPServerMap(data []byte, target map[string]config.MCPServerConfig) {
 	var directMap map[string]config.MCPServerConfig
 	if err := json.Unmarshal(data, &directMap); err == nil {
 		for name, sCfg := range directMap {
-			if sCfg.Type == "" {
-				sCfg.Type = "stdio"
-			}
 			target[name] = sCfg
 		}
 	}

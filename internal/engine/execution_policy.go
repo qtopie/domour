@@ -104,6 +104,12 @@ func mergePolicy(base, over cognition.ModeExecutionPolicy) cognition.ModeExecuti
 	if over.ConsecutiveFailureBreaker > 0 {
 		base.ConsecutiveFailureBreaker = over.ConsecutiveFailureBreaker
 	}
+	if over.SessionResetDuration != 0 {
+		base.SessionResetDuration = over.SessionResetDuration
+	}
+	if over.MaxTurnsBeforeReset > 0 {
+		base.MaxTurnsBeforeReset = over.MaxTurnsBeforeReset
+	}
 	return base
 }
 
@@ -123,6 +129,12 @@ func mergePolicyFromConfig(base cognition.ModeExecutionPolicy, cp config.Executi
 	}
 	if cp.ConsecutiveFailureBreaker != nil {
 		base.ConsecutiveFailureBreaker = *cp.ConsecutiveFailureBreaker
+	}
+	if cp.SessionResetDuration != "" {
+		base.SessionResetDuration = p.SessionResetDuration
+	}
+	if cp.MaxTurnsBeforeReset != nil {
+		base.MaxTurnsBeforeReset = *cp.MaxTurnsBeforeReset
 	}
 	return base
 }

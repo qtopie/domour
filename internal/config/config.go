@@ -61,11 +61,12 @@ type TelemetryConfig struct {
 }
 
 type MCPServerConfig struct {
-	Type    string            `json:"type"` // "stdio", "sse", "dapr"
+	Type    string            `json:"type"` // "stdio", "sse", "streamable-http" (aliases: "http", "streamable_http"), "dapr"
 	Command string            `json:"command,omitempty"`
 	Args    []string          `json:"args,omitempty"`
 	Env     map[string]string `json:"env,omitempty"`
 	URL     string            `json:"url,omitempty"`
+	Headers map[string]string `json:"headers,omitempty"`
 	AppID   string            `json:"app_id,omitempty"`
 }
 
@@ -77,6 +78,8 @@ type ExecutionPolicyConfig struct {
 	WorkflowTimeout           string `json:"workflow_timeout,omitempty"`
 	SameToolTimeoutBreaker    *int   `json:"same_tool_timeout_breaker,omitempty"`
 	ConsecutiveFailureBreaker *int   `json:"consecutive_failure_breaker,omitempty"`
+	SessionResetDuration      string `json:"session_reset_duration,omitempty"`
+	MaxTurnsBeforeReset       *int   `json:"max_turns_before_reset,omitempty"`
 }
 
 // ToPolicy converts ExecutionPolicyConfig into cognition.ModeExecutionPolicy.
@@ -96,6 +99,12 @@ func (c ExecutionPolicyConfig) ToPolicy(mode cognition.ExecutionMode) cognition.
 	}
 	if c.ConsecutiveFailureBreaker != nil {
 		p.ConsecutiveFailureBreaker = *c.ConsecutiveFailureBreaker
+	}
+	if d, ok := parseDurationField(c.SessionResetDuration); ok {
+		p.SessionResetDuration = d
+	}
+	if c.MaxTurnsBeforeReset != nil {
+		p.MaxTurnsBeforeReset = *c.MaxTurnsBeforeReset
 	}
 	return p
 }
@@ -703,6 +712,17 @@ func normalizeDomourConfig(cfg DomourConfig) DomourConfig {
 			mcpCfg.Command = strings.TrimSpace(mcpCfg.Command)
 			mcpCfg.URL = strings.TrimSpace(mcpCfg.URL)
 			mcpCfg.AppID = strings.TrimSpace(mcpCfg.AppID)
+			if len(mcpCfg.Headers) > 0 {
+				normalizedHeaders := make(map[string]string, len(mcpCfg.Headers))
+				for hk, hv := range mcpCfg.Headers {
+					trimmedKey := strings.TrimSpace(hk)
+					if trimmedKey == "" {
+						continue
+					}
+					normalizedHeaders[trimmedKey] = strings.TrimSpace(hv)
+				}
+				mcpCfg.Headers = normalizedHeaders
+			}
 			normalizedMCPServers[strings.TrimSpace(key)] = mcpCfg
 		}
 		cfg.MCPServers = normalizedMCPServers

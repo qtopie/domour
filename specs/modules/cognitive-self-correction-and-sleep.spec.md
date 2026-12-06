@@ -2,7 +2,7 @@
 
 - **Associated RFC / Specs:** [`spi-framework.spec.md`](file:///home/qtopierw/workspace/projects/domour/specs/modules/spi-framework.spec.md), [`agent-supervisor.spec.md`](file:///home/qtopierw/workspace/projects/domour/specs/modules/agent-supervisor.spec.md), [`provider-auto-fallback.spec.md`](file:///home/qtopierw/workspace/projects/domour/specs/modules/provider-auto-fallback.spec.md)
 - **Host Extension Spec:** [`autonomous-self-correction-and-patrol.spec.md`](file:///home/qtopierw/workspace/projects/cosmos-star/specs/modules/autonomous-self-correction-and-patrol.spec.md)
-- **Status:** Draft (Awaiting APPROVE)
+- **Status:** Approved (Phase 0 Baseline — aligned with existing `ark/spi/cognition`, `internal/brain/*`, `internal/engine/execution_policy.go`, plus `SessionLocker` compression guard & unified `Skill` prompt wiring)
 - **Author:** AI Architecture Team
 - **Created Date:** 2026-11-26
 - **Scope:** `domour` (`ark/spi/cognition`, `ark/spi/infra`, `internal/config`, `internal/bionic/tool`, `internal/engine`, `internal/brain`, `internal/app/assistant`)
@@ -283,3 +283,43 @@ type ApprovalGate interface {
 - **When** 运行前台对话及后台自省/睡眠整理周期
 - **Then** 自动使用内置零依赖 `InMemoryDeepMemoryStore` 与空安全默认实现，无任何 Panic 或外部依赖报错
 - **Mapped Test:** `internal/app/assistant/cognition_wiring_test.go:TestNewApp_DefaultCognitionStandalone`
+
+---
+
+## 6. Phase 2 扩展：长程任务定时重置 (`fixed_interrupt`) 与轻量记忆 TTL 衰减
+
+### 6.1 接口契约扩展
+1. **`ModeExecutionPolicy` (`ark/spi/cognition/cognition.go`) 与 `ExecutionPolicyConfig` (`internal/config/config.go`)**：
+   - 新增 `SessionResetDuration time.Duration`（JSON: `session_reset_duration`，`<= 0` 关闭，默认 `0`）；
+   - 新增 `MaxTurnsBeforeReset int`（JSON: `max_turns_before_reset`，`<= 0` 关闭，默认 `0`）；
+   - 严格沿用既有四级优先级解析（`WorkflowInput.Policy > Config.ExecutionPolicies[mode] > RuntimePolicies[mode] > 模式默认值`）。
+2. **结构化 Checkpoint 落盘与无损工作区重置 (`internal/app/assistant/autopilot.go` & `checkpoint.go`)**：
+   - 当 `Autopilot` 轮次耗时达到 `SessionResetDuration` 或累计对话轮次达到 `MaxTurnsBeforeReset` 时：
+     - 在有效工作区 `.domour/checkpoints/<session_id>-<ts>.json`（工作区为空时回退至系统临时目录 `domour-checkpoints/`）原子落盘 JSON Checkpoint（含 `session_id`、`workspace`、`goal`、`reason`、`summary`、`turns`、`created_at`）；
+     - 在 `SessionLocker` 保护下重置冗余 `Session.History`，写入精简交接摘要至 `Session.MemorySummary`，并确保 `Session.Workspace`、`Session.ActiveProvider`/`ActiveModel` 无损继承；
+     - 返回 `MotorAutopilotResponse{Status: "checkpointed", Meta: {"checkpoint_path": ..., "checkpoint_reason": ..., "workspace": ...}}`，由上层调度器或宿主决定是否以干净上下文续跑。
+3. **`DeepMemoryItem` 轻量状态与 TTL 衰减 (`ark/spi/cognition/cognition.go` & `internal/brain/deep_memory.go`)**：
+   - 新增 `MemoryStatus` 常量：`MemoryStatusVerified ("verified")`、`MemoryStatusUnverified ("unverified")`、`MemoryStatusRejected ("rejected")`；
+   - `DeepMemoryItem` 新增可选字段 `Status MemoryStatus`（空值向后兼容视为 `unverified`）与 `ExpiresAt time.Time`（零值永不过期）；
+   - `InMemoryDeepMemoryStore.Recall` 必须过滤 `Status == rejected` 与已超过 `ExpiresAt` 的条目，并对 `Status == verified` 给予正向加权；
+   - `InMemoryDeepMemoryStore.Prune` 除原有置信度/陈旧度条件外，直接清理所有 `rejected` 与已过 `ExpiresAt` 的条目。
+
+### 6.2 验收标准 (Phase 2 BDD)
+
+#### Scenario 8: [SPEC-DOMOUR-COG-008] `ModeExecutionPolicy` 支持重置阈值四级优先级解析
+- **Given** 配置与请求覆写中分别指定 `session_reset_duration` 与 `max_turns_before_reset`
+- **When** 调用 `ResolveModeExecutionPolicy` 解析 `autopilot` / `copilot` 策略
+- **Then** 按 `WorkflowInput.Policy > Config > Runtime > 默认值(0)` 正确生效，未配置时默认 `0` 不破坏现有行为
+- **Mapped Test:** `internal/engine/execution_policy_test.go:TestResolveModeExecutionPolicy_ResetThresholds`
+
+#### Scenario 9: [SPEC-DOMOUR-COG-009] `Autopilot` 触发定时/定轮重置并落盘 Checkpoint 且无损继承工作区
+- **Given** `Autopilot` 会话已绑定 `Session.Workspace` 并配置了 `MaxTurnsBeforeReset`（或 `SessionResetDuration`）
+- **When** 会话达到重置阈值触发 Checkpoint & Reset
+- **Then** 磁盘 `.domour/checkpoints/` 生成合法 JSON Checkpoint 文件；`Session.History` 被安全重置且 `Session.MemorySummary` 保留交接摘要；`Session.Workspace` 无损保留；返回结构化 `Status == "checkpointed"` 与 `Meta["checkpoint_path"]`
+- **Mapped Test:** `internal/app/assistant/checkpoint_test.go:TestAutopilotCheckpointReset_PreservesWorkspaceAndWritesArtifact`
+
+#### Scenario 10: [SPEC-DOMOUR-COG-010] `DeepMemoryStore` 过滤 `rejected`/过期记忆并优先召回 `verified`
+- **Given** `InMemoryDeepMemoryStore` 中同时存在 `verified`、普通 `unverified`、`rejected` 与已过 `ExpiresAt` 的记忆条目
+- **When** 依次调用 `Recall` 与 `Prune`
+- **Then** `Recall` 排除 `rejected` 与过期条目且 `verified` 条目排名高于同分 `unverified`；`Prune` 主动清理 `rejected` 与过期条目
+- **Mapped Test:** `internal/brain/deep_memory_ttl_test.go:TestDeepMemoryStore_StatusFilterAndTTLPrune`

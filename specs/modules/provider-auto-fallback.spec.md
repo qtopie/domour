@@ -58,3 +58,16 @@ The LLM gateway (`CognitorClient.GetClientWithOverride`) must **automatically** 
 - **Non-goal:** fallback across entries (e.g. `copilot` entry falling back to `chat` entry's provider). Only providers within `providers` map are considered.
 - The fallback must respect a bounded overall time budget; readiness checks use short timeouts (existing `IsReady` behavior).
 - All external network calls in tests must be mocked (no live API calls).
+
+---
+
+## 5. Client Concurrency Isolation
+
+- **`internal/engine/client.go` (`localCognitorClient.GetClientWithOverride`)**:
+  - Must return an isolated `*proxy.Client` instance per call (no cross-goroutine sharing of mutable `BindTools` state via `dynamicCache`), preventing data races when concurrent workflows call `BindTools(nil)` and `BindTools(tools)` on clients resolved with the same `(entry, provider, model)`.
+
+#### Scenario 6: [SPEC-AUTOFB-006] `GetClientWithOverride` 并发 `BindTools` 无数据竞态
+- **Given** 多个并发 goroutine 使用相同 `(entry, provider, model)` 调用 `GetClientWithOverride` 并分别执行 `BindTools(nil)` 与 `BindTools(tools)`
+- **When** 在 `go test -race` 下运行并发测试
+- **Then** 每次返回独立 `*proxy.Client` 实例，无任何 data race 报告
+- **Mapped Test:** `internal/engine/client_test.go:TestGetClientWithOverride_ConcurrentBindToolsNoRace`

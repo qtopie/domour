@@ -32,9 +32,6 @@ type localCognitorClient struct {
 	chatModel      *proxy.Client
 	copilotModel   *proxy.Client
 	autopilotModel *proxy.Client
-
-	mu           sync.Mutex
-	dynamicCache map[string]*proxy.Client
 }
 
 // NewLocalCognitorClient constructs a new local CognitorClient.
@@ -68,7 +65,6 @@ func NewLocalCognitorClient() (CognitorClient, error) {
 		chatModel:      chatModel,
 		copilotModel:   copilotModel,
 		autopilotModel: autopilotModel,
-		dynamicCache:   map[string]*proxy.Client{},
 	}, nil
 }
 
@@ -92,13 +88,17 @@ func (b *localCognitorClient) GetClient(ctx context.Context, entry string) (*pro
 }
 
 func (b *localCognitorClient) GetClientWithOverride(ctx context.Context, entry string, provider, model string) (*proxy.Client, error) {
-	entry = strings.ToLower(strings.TrimSpace(entry))
-
 	// Resolve the base config for the entry from current settings/config
 	domourCfg, err := appconfig.LoadDomourConfig()
 	if err != nil {
 		return nil, fmt.Errorf("failed to load config for dynamic provider: %w", err)
 	}
+
+	return b.getClientWithOverride(ctx, entry, provider, model, domourCfg)
+}
+
+func (b *localCognitorClient) getClientWithOverride(ctx context.Context, entry, provider, model string, domourCfg appconfig.DomourConfig) (*proxy.Client, error) {
+	entry = strings.ToLower(strings.TrimSpace(entry))
 
 	build := func(ctx context.Context, e, p, m string) (*proxy.Client, error) {
 		cfg := proxy.ResolveConfig(e, domourCfg)
@@ -116,22 +116,9 @@ func (b *localCognitorClient) GetClientWithOverride(ctx context.Context, entry s
 			cfg.Model = m
 		}
 
-		cacheKey := fmt.Sprintf("%s:%s:%s:%s", cfg.Provider, cfg.Model, cfg.APIKey, cfg.BaseURL)
-
-		b.mu.Lock()
-		defer b.mu.Unlock()
-		if b.dynamicCache == nil {
-			b.dynamicCache = make(map[string]*proxy.Client)
-		}
-		if client, ok := b.dynamicCache[cacheKey]; ok {
-			return client, nil
-		}
-		newClient, err := proxy.New(ctx, cfg)
-		if err != nil {
-			return nil, err
-		}
-		b.dynamicCache[cacheKey] = newClient
-		return newClient, nil
+		// Always construct an isolated client per resolution so concurrent workflows
+		// calling BindTools do not race on shared mutable ChatModel state.
+		return proxy.New(ctx, cfg)
 	}
 
 	return resolveWithFallback(ctx, entry, provider, model, domourCfg, build, func(ctx context.Context, c *proxy.Client) (bool, error) {

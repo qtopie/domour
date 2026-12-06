@@ -56,3 +56,15 @@
 - **Then** 包含 `strategy.matrix.os` 定义并包含 `ubuntu-latest` 与 `macos-latest`，确保跨平台编译与测试门禁自动覆盖
 - **Mapped Test:** `tests/ci_workflow_test.go:TestCIWorkflowFile_MatrixOS`
 
+#### Scenario 5: [SPEC-CI-005] Spec-Drift 与 Harness Runner 实质校验
+- **Given** 仓库 `specs/modules/*.spec.md` 中的 `Mapped Test:` 声明与 `scripts/check-spec-drift.sh`、`harness/runners/spec_runner.sh`
+- **When** 运行 `./scripts/check.sh` 或 `./scripts/check-harness.sh`
+- **Then** `scripts/check-spec-drift.sh` 校验核心 `specs/modules/*.spec.md` 状态与 `Mapped Test:` 引用非空；`harness/runners/spec_runner.sh` 校验 `Mapped Test:` 指向的测试文件与测试函数名在仓库中真实存在，发现缺失时以非零退出码阻断
+- **Mapped Test:** `tests/ci_workflow_test.go:TestLocalVerificationChain`
+
+#### Scenario 6: [SPEC-CI-006] 启动集成测试端口隔离
+- **Given** `ark/bootstrap/server_test.go:TestRunWithGRPCServer` 在本机已有宿主服务占用 `18082` 端口的环境下运行
+- **When** 执行 `go test ./ark/bootstrap/...`
+- **Then** 测试通过配置显式端口/无端口冲突模式（如 `WithHTTPAddr(":0")` 或禁用默认监听冲突）稳定通过，不因 `18082` 被占用而失败
+- **Mapped Test:** `ark/bootstrap/server_test.go:TestRunWithGRPCServer`
+

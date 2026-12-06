@@ -3,6 +3,7 @@ package assistant
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -359,7 +360,7 @@ func (a *App) RunBackground(ctx context.Context) error {
 		a.store.Close()
 	}()
 
-	fmt.Println("Starting internal brain HTTP on", a.httpAddr)
+	slog.InfoContext(ctx, "Starting internal brain HTTP", "addr", a.httpAddr)
 	if err := internalServer.Serve(internalLis); err != nil && err != http.ErrServerClosed {
 		return fmt.Errorf("internal brain HTTP server error: %w", err)
 	}
@@ -419,9 +420,9 @@ func (a *App) RunWithNotify(ctx context.Context, ready chan<- struct{}) error {
 	}()
 
 	go func() {
-		fmt.Println("Starting internal brain HTTP on", a.httpAddr)
+		slog.InfoContext(ctx, "Starting internal brain HTTP", "addr", a.httpAddr)
 		if err := internalServer.Serve(internalLis); err != nil && err != http.ErrServerClosed {
-			fmt.Printf("internal brain HTTP server exited: %v\n", err)
+			slog.ErrorContext(ctx, "internal brain HTTP server exited", "error", err)
 			grpcServer.GracefulStop()
 		}
 	}()
@@ -430,7 +431,7 @@ func (a *App) RunWithNotify(ctx context.Context, ready chan<- struct{}) error {
 		close(ready)
 	}
 
-	fmt.Println("Starting process on", a.grpcAddr)
+	slog.InfoContext(ctx, "Starting process", "addr", a.grpcAddr)
 	if err := grpcServer.Serve(lis); err != nil {
 		return fmt.Errorf("failed to serve gRPC server: %w", err)
 	}

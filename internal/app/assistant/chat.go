@@ -115,7 +115,7 @@ func (s *AssistantService) Chat(ctx context.Context, req shared.MotorChatRequest
 			return err
 		}
 
-		_ = s.AppendHistoryWithMeta(ctx, sessionID, "assistant", content, resp.Provider, resp.Model)
+		_ = s.AppendHistoryWithSticky(ctx, sessionID, "assistant", content, resp.Provider, resp.Model, !isTemporaryRouteDecision(routeDec))
 		return nil
 	}
 
@@ -235,7 +235,7 @@ func (s *AssistantService) Chat(ctx context.Context, req shared.MotorChatRequest
 		return err
 	}
 
-	_ = s.AppendHistoryWithMeta(ctx, sessionID, "assistant", finalContent, lastProvider, lastModel)
+	_ = s.AppendHistoryWithSticky(ctx, sessionID, "assistant", finalContent, lastProvider, lastModel, !isTemporaryRouteDecision(routeDec))
 	return nil
 }
 

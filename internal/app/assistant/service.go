@@ -295,6 +295,12 @@ func (s *AssistantService) AppendHistory(ctx context.Context, sessionID, role, c
 }
 
 func (s *AssistantService) AppendHistoryWithMeta(ctx context.Context, sessionID, role, content, provider, model string) error {
+	return s.AppendHistoryWithSticky(ctx, sessionID, role, content, provider, model, true)
+}
+
+// AppendHistoryWithSticky appends a message to session history and updates ActiveProvider/ActiveModel
+// only when updateSticky is true, preventing temporary dual-pathway splits from polluting session stickiness.
+func (s *AssistantService) AppendHistoryWithSticky(ctx context.Context, sessionID, role, content, provider, model string, updateSticky bool) error {
 	if s.store == nil {
 		return nil
 	}
@@ -326,11 +332,13 @@ func (s *AssistantService) AppendHistoryWithMeta(ctx context.Context, sessionID,
 
 	sess.History = append(sess.History, msg)
 
-	if provider != "" {
-		sess.ActiveProvider = provider
-	}
-	if model != "" {
-		sess.ActiveModel = model
+	if updateSticky {
+		if provider != "" {
+			sess.ActiveProvider = provider
+		}
+		if model != "" {
+			sess.ActiveModel = model
+		}
 	}
 
 	if provider != "" {
@@ -374,6 +382,11 @@ func (s *AssistantService) AppendHistoryWithMeta(ctx context.Context, sessionID,
 				defer s.compressInFlight.Delete(sid)
 				cCtx, cancel := context.WithTimeout(bgCtx, 30*time.Second)
 				defer cancel()
+				unlock, lockErr := s.Locker().Lock(cCtx, sid)
+				if lockErr != nil {
+					return
+				}
+				defer unlock()
 				latestSess, getErr := s.GetSession(cCtx, sid)
 				if getErr != nil {
 					return
@@ -502,6 +515,16 @@ func mergeUniqueStrings(slices ...[]string) []string {
 	return out
 }
 
+func isTemporaryRouteDecision(dec runtimespi.RouteDecision) bool {
+	if dec.FastPath || len(dec.RequiredTags) > 0 || dec.Mode == "planner" {
+		return true
+	}
+	if dec.Meta != nil && strings.TrimSpace(dec.Meta["role"]) != "" {
+		return true
+	}
+	return false
+}
+
 // routeAndResolveModel consults s.router.Route and resolves the best provider/model
 // combining caller overrides, route decision tags, system mode tags, and session stickiness.
 func (s *AssistantService) routeAndResolveModel(
@@ -540,7 +563,7 @@ func (s *AssistantService) routeAndResolveModel(
 		return routeDec, provider, model
 	}
 
-	hasRouteTier := routeDec.FastPath || len(routeDec.RequiredTags) > 0 || routeDec.Mode == "planner"
+	hasRouteTier := isTemporaryRouteDecision(routeDec)
 
 	// Session stickiness: if session already has a healthy active provider and the router
 	// did not request a specific fast/deep tier switch, prefer the session's active model.

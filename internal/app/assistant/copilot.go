@@ -72,6 +72,9 @@ func (s *AssistantService) Copilot(ctx context.Context, req shared.MotorCopilotR
 
 	// Build Copilot Generation prompt
 	sysPrompt := "You are Domour Copilot. Produce the smallest correct patch or code suggestion for the user's request. Prefer concrete code over high-level advice when enough context is present."
+	if s.engine != nil && s.engine.Executor() != nil {
+		sysPrompt = AppendSkillPrompts(ctx, s.engine.Executor().ToolManager(), sysPrompt, userMessage)
+	}
 	if recalled := s.applyPreTurnHooks(ctx, sessionID, userMessage); recalled != "" {
 		sysPrompt += "\n\n[Recalled Experience / Deep Memory]\n" + recalled
 	}
@@ -165,7 +168,7 @@ func (s *AssistantService) Copilot(ctx context.Context, req shared.MotorCopilotR
 		return err
 	}
 
-	_ = s.AppendHistoryWithMeta(ctx, sessionID, "assistant", resp.Content, resp.Provider, resp.Model)
+	_ = s.AppendHistoryWithSticky(ctx, sessionID, "assistant", resp.Content, resp.Provider, resp.Model, !isTemporaryRouteDecision(routeDec))
 	return nil
 }
 

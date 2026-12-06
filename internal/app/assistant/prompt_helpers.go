@@ -92,6 +92,24 @@ func guessLanguage(path string) string {
 	}
 }
 
+// AppendSkillPrompts injects active or available skills into a system prompt (shared across Chat/Copilot/Autopilot).
+func AppendSkillPrompts(ctx context.Context, toolMgr *tool.Manager, prompt, message string) string {
+	if toolMgr == nil {
+		return prompt
+	}
+	toolMgr.ClearActiveSkillsForContext(ctx)
+	if matched := toolMgr.DetectActiveSkill(ctx, message); matched != "" {
+		if activePrompt, err := toolMgr.BuildActiveSkillPrompt(ctx, matched); err == nil && activePrompt != "" && !strings.Contains(prompt, activePrompt) {
+			prompt += "\n\n" + activePrompt
+		}
+	} else if !strings.Contains(prompt, "<available_skills>") && !strings.Contains(prompt, "<active_skill>") {
+		if availablePrompt, err := toolMgr.BuildAvailableSkillsPrompt(ctx); err == nil && availablePrompt != "" {
+			prompt += "\n\n" + availablePrompt
+		}
+	}
+	return prompt
+}
+
 func BuildChatSystemPrompt(ctx context.Context, toolMgr *tool.Manager, message string, interception *shared.ChatInterception, systemPromptOverride ...string) string {
 	prompt := "You are Domour Chat. Reply clearly and directly to the user. Use the provided workspace context when useful."
 	// systemPromptOverride (from ChatRequest.SystemPromptOverride) replaces the
@@ -109,18 +127,7 @@ func BuildChatSystemPrompt(ctx context.Context, toolMgr *tool.Manager, message s
 		prompt += "\n\n" + extras
 	}
 
-	if toolMgr != nil {
-		toolMgr.ClearActiveSkillsForContext(ctx)
-		if matched := toolMgr.DetectActiveSkill(ctx, message); matched != "" {
-			if activePrompt, err := toolMgr.BuildActiveSkillPrompt(ctx, matched); err == nil && activePrompt != "" && !strings.Contains(prompt, activePrompt) {
-				prompt += "\n\n" + activePrompt
-			}
-		} else if !strings.Contains(prompt, "<available_skills>") && !strings.Contains(prompt, "<active_skill>") {
-			if availablePrompt, err := toolMgr.BuildAvailableSkillsPrompt(ctx); err == nil && availablePrompt != "" {
-				prompt += "\n\n" + availablePrompt
-			}
-		}
-	}
+	prompt = AppendSkillPrompts(ctx, toolMgr, prompt, message)
 
 	// Active when in diagnostic mode, placed at the very end.
 	rmeta := providerruntime.RequestMetadataFromContext(ctx)

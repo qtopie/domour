@@ -45,6 +45,34 @@ func (r *DefaultDualPathwayRouter) Route(ctx context.Context, sessionID, message
 				Meta:         meta,
 			}, nil
 		}
+		switch strings.ToLower(strings.TrimSpace(meta["role"])) {
+		case "planner":
+			return RouteDecision{
+				TargetCore:   CorePrimary,
+				FastPath:     false,
+				Mode:         "planner",
+				RequiredTags: []string{"reasoning"},
+				PreferTags:   []string{"deep", "pro"},
+				Meta:         meta,
+			}, nil
+		case "reviewer":
+			return RouteDecision{
+				TargetCore:   CorePrimary,
+				FastPath:     false,
+				Mode:         "react",
+				RequiredTags: []string{"reasoning"},
+				PreferTags:   []string{"deep", "pro"},
+				Meta:         meta,
+			}, nil
+		case "executor":
+			return RouteDecision{
+				TargetCore: CoreSecondary,
+				FastPath:   false,
+				Mode:       "react",
+				PreferTags: []string{"flash", "fast"},
+				Meta:       meta,
+			}, nil
+		}
 		if target := meta["target_core"]; target != "" {
 			if CoreTarget(target) == CoreSecondary {
 				return RouteDecision{

@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 
+	einomodel "github.com/cloudwego/eino/components/model"
+	"github.com/cloudwego/eino/schema"
 	"github.com/qtopie/domour/internal/cognitor/proxy"
 	appconfig "github.com/qtopie/domour/internal/config"
 )
@@ -230,4 +233,81 @@ func gotSafe(s []string, i int) string {
 		return s[i]
 	}
 	return "<missing>"
+}
+
+type bindTrackingChatModel struct {
+	tools []*schema.ToolInfo
+}
+
+func (m *bindTrackingChatModel) Generate(context.Context, []*schema.Message, ...einomodel.Option) (*schema.Message, error) {
+	return &schema.Message{Role: schema.Assistant, Content: "ok"}, nil
+}
+
+func (m *bindTrackingChatModel) Stream(context.Context, []*schema.Message, ...einomodel.Option) (*schema.StreamReader[*schema.Message], error) {
+	return nil, nil
+}
+
+func (m *bindTrackingChatModel) BindTools(tools []*schema.ToolInfo) error {
+	m.tools = tools
+	return nil
+}
+
+// [SPEC-AUTOFB-006] Concurrent GetClientWithOverride + BindTools must return isolated clients with zero data races.
+func TestGetClientWithOverride_ConcurrentBindToolsNoRace(t *testing.T) {
+	const providerName = "test-concurrent-bindtools"
+	proxy.RegisterProvider(providerName, proxy.ProviderMetadata{Type: "api"}, func(ctx context.Context, cfg proxy.Config) (einomodel.ChatModel, error) {
+		return &bindTrackingChatModel{}, nil
+	})
+	proxy.SetProviderHealth(providerName, true, nil)
+	defer proxy.SetProviderHealth(providerName, false, nil)
+
+	cfg := appconfig.DomourConfig{
+		DefaultProvider: providerName,
+		DefaultModel:    "mock-model",
+		Providers: map[string]appconfig.ProviderConfig{
+			providerName: {Enabled: true, APIKey: "sk-test", Model: "mock-model"},
+		},
+		Entries: map[string]appconfig.EntryConfig{
+			"chat": {Provider: providerName, Model: "mock-model"},
+		},
+	}
+
+	b := &localCognitorClient{}
+	const workers = 16
+	clients := make([]*proxy.Client, workers)
+	errs := make([]error, workers)
+
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for i := 0; i < workers; i++ {
+		go func(idx int) {
+			defer wg.Done()
+			c, err := b.getClientWithOverride(context.Background(), "chat", providerName, "mock-model", cfg)
+			if err != nil {
+				errs[idx] = err
+				return
+			}
+			if idx%2 == 0 {
+				errs[idx] = c.BindTools(nil)
+			} else {
+				errs[idx] = c.BindTools([]*schema.ToolInfo{{Name: "probe"}})
+			}
+			clients[idx] = c
+		}(i)
+	}
+	wg.Wait()
+
+	seen := make(map[*proxy.Client]struct{}, workers)
+	for i := 0; i < workers; i++ {
+		if errs[i] != nil {
+			t.Fatalf("worker %d failed: %v", i, errs[i])
+		}
+		if clients[i] == nil {
+			t.Fatalf("worker %d returned nil client", i)
+		}
+		if _, dup := seen[clients[i]]; dup {
+			t.Fatalf("worker %d received shared *proxy.Client pointer", i)
+		}
+		seen[clients[i]] = struct{}{}
+	}
 }

@@ -32,6 +32,8 @@ type ModeExecutionPolicy struct {
 	WorkflowTimeout           time.Duration `json:"workflow_timeout,omitempty"`
 	SameToolTimeoutBreaker    int           `json:"same_tool_timeout_breaker,omitempty"`
 	ConsecutiveFailureBreaker int           `json:"consecutive_failure_breaker,omitempty"`
+	SessionResetDuration      time.Duration `json:"session_reset_duration,omitempty"`
+	MaxTurnsBeforeReset       int           `json:"max_turns_before_reset,omitempty"`
 }
 
 // SensoryAnomaly represents an abnormal signal perceived by a SensorProbe during awake introspection.
@@ -78,18 +80,29 @@ type Episode struct {
 	CreatedAt    time.Time              `json:"created_at"`
 }
 
+// MemoryStatus classifies the verification state of a DeepMemoryItem.
+type MemoryStatus string
+
+const (
+	MemoryStatusVerified   MemoryStatus = "verified"
+	MemoryStatusUnverified MemoryStatus = "unverified"
+	MemoryStatusRejected   MemoryStatus = "rejected"
+)
+
 // DeepMemoryItem represents a distilled long-term lesson, semantic fact, or procedural rule.
 type DeepMemoryItem struct {
-	ID           string    `json:"id"`
-	Scope        string    `json:"scope"` // "global" | "session:<id>" | "tool:<name>"
-	Kind         string    `json:"kind"`  // "lesson" | "fact" | "rule" | "preference"
-	Content      string    `json:"content"`
-	Keywords     []string  `json:"keywords,omitempty"`
-	Confidence   float64   `json:"confidence"` // 0.0 ~ 1.0
-	HitCount     int       `json:"hit_count"`
-	SourceIDs    []string  `json:"source_ids,omitempty"`
-	UpdatedAt    time.Time `json:"updated_at"`
-	LastRecalled time.Time `json:"last_recalled_at,omitempty"`
+	ID           string       `json:"id"`
+	Scope        string       `json:"scope"` // "global" | "session:<id>" | "tool:<name>"
+	Kind         string       `json:"kind"`  // "lesson" | "fact" | "rule" | "preference"
+	Content      string       `json:"content"`
+	Keywords     []string     `json:"keywords,omitempty"`
+	Confidence   float64      `json:"confidence"` // 0.0 ~ 1.0
+	Status       MemoryStatus `json:"status,omitempty"`
+	ExpiresAt    time.Time    `json:"expires_at,omitempty"`
+	HitCount     int          `json:"hit_count"`
+	SourceIDs    []string     `json:"source_ids,omitempty"`
+	UpdatedAt    time.Time    `json:"updated_at"`
+	LastRecalled time.Time    `json:"last_recalled_at,omitempty"`
 }
 
 // DeepMemoryStore persists episodic traces and consolidated long-term memories.

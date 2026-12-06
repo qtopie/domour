@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/cloudwego/eino/schema"
-	"github.com/qtopie/domour/ark/spi/security"
 	publictool "github.com/qtopie/domour/ark/tool"
 	"github.com/qtopie/domour/internal/bionic/skillmgr"
 )
@@ -167,98 +166,38 @@ func (m *Manager) SyncPublicTools() {
 		}
 		seenPublic[toolName] = true
 		spec := NewInternalTool(toolName, t.Description, func(ctx context.Context, cmd Command) (Result, error) {
-			current, ok := publictool.Get(toolName)
-			if !ok || current.Act == nil {
-				return Result{}, fmt.Errorf("public tool %q is not available", toolName)
-			}
-			needsAuth := current.RequiresApproval ||
-				current.RiskLevel == security.RiskHigh ||
-				current.RiskLevel == security.RiskCritical ||
-				current.Sensitivity == security.SensitivityS2 ||
-				current.Sensitivity == security.SensitivityS3 ||
-				(current.RiskLevel == security.RiskUnknown && current.Sensitivity == security.SensitivityUnknown)
-			var effectiveRisk = current.RiskLevel
-			var effectiveSens = current.Sensitivity
-			var leaseID string
-			if needsAuth {
-				if gate := publictool.GetSecurityGate(); gate != nil {
-					srcID := current.SourceID
-					if srcID == "" {
-						srcID = "domour.tool"
-					}
-					authReq := security.AuthorizationRequest{
-						RequestID:    fmt.Sprintf("tool-%d", time.Now().UnixNano()),
-						Actor:        "agent",
-						SourceID:     srcID,
-						Action:       toolName,
-						Scope:        fmt.Sprintf("%s:%s", srcID, toolName),
-						Title:        fmt.Sprintf("Agent 请求执行工具: %s", toolName),
-						Summary:      current.Description,
-						RedactedArgs: security.RedactArgs(cmd.Input),
-						Attributes:   cmd.Input,
-						Sensitivity:  current.Sensitivity,
-						RiskLevel:    current.RiskLevel,
-					}
-					res, err := gate.Authorize(ctx, authReq)
-					if err != nil {
-						return Result{}, fmt.Errorf("security authorization failed for %s: %w", toolName, err)
-					}
-					if res != nil {
-						if res.EffectiveRisk != "" {
-							effectiveRisk = res.EffectiveRisk
-						}
-						if res.EffectiveSensitivity != "" {
-							effectiveSens = res.EffectiveSensitivity
-						}
-						leaseID = res.LeaseID
-						switch res.Decision {
-						case security.DecisionDenied:
-							return Result{}, fmt.Errorf("security authorization denied for %s: %s", toolName, res.Reason)
-						case security.DecisionDeferred:
-							return Result{
-								Observation: fmt.Sprintf("操作已提交异步审批（TaskID: %s），等待人工批准后执行。", res.TaskID),
-								Done:        true,
-							}, nil
-						case security.DecisionNeedsCalibration:
-							predSummary := "未知等级"
-							rationale := res.Reason
-							if res.Estimate != nil {
-								predSummary = fmt.Sprintf("数据敏感度 %s / 动作风险 %s (%s)", res.Estimate.Sensitivity, res.Estimate.RiskLevel.Code(), res.Estimate.RiskLevel)
-								if res.Estimate.Rationale != "" {
-									rationale = res.Estimate.Rationale
-								}
-							}
-							return Result{
-								Observation: fmt.Sprintf("工具 %s 尚未完成安全分级标定，系统预测：%s。依据：%s。请先向用户确认合适的数据敏感度(S0~S3)、动作风险(R0~R3)与授权策略并校准保存后再重试。", toolName, predSummary, rationale),
-								Done:        true,
-							}, nil
-						}
-					}
-				}
-			}
-			obs, err := current.Act(ctx, cmd.Input)
+			res, err := publictool.InvokeWithGate(ctx, publictool.InvokeRequest{
+				Name:  toolName,
+				Input: cmd.Input,
+				Actor: "agent",
+			})
 			if err != nil {
 				return Result{}, err
 			}
-			if needsAuth {
-				if gate := publictool.GetSecurityGate(); gate != nil {
-					_ = gate.RecordAudit(ctx, security.AuditEvent{
-						ID:           fmt.Sprintf("audit-%d", time.Now().UnixNano()),
-						Timestamp:    time.Now(),
-						Actor:        "agent",
-						SourceID:     current.SourceID,
-						Action:       toolName,
-						Sensitivity:  effectiveSens,
-						RiskLevel:    effectiveRisk,
-						Decision:     security.DecisionApproved,
-						Summary:      fmt.Sprintf("Agent tool %s executed", toolName),
-						RedactedArgs: security.RedactArgs(cmd.Input),
-						LeaseID:      leaseID,
-					})
+			switch res.Decision {
+			case publictool.GateDenied:
+				return Result{}, fmt.Errorf("security authorization denied for %s: %s", toolName, res.Reason)
+			case publictool.GateDeferred:
+				return Result{
+					Observation: fmt.Sprintf("操作已提交异步审批（TaskID: %s），等待人工批准后执行。", res.TaskID),
+					Done:        true,
+				}, nil
+			case publictool.GateNeedsCalibration:
+				predSummary := "未知等级"
+				rationale := res.Reason
+				if res.Estimate != nil {
+					predSummary = fmt.Sprintf("数据敏感度 %s / 动作风险 %s (%s)", res.Estimate.Sensitivity, res.Estimate.RiskLevel.Code(), res.Estimate.RiskLevel)
+					if res.Estimate.Rationale != "" {
+						rationale = res.Estimate.Rationale
+					}
 				}
+				return Result{
+					Observation: fmt.Sprintf("工具 %s 尚未完成安全分级标定，系统预测：%s。依据：%s。请先向用户确认合适的数据敏感度(S0~S3)、动作风险(R0~R3)与授权策略并校准保存后再重试。", toolName, predSummary, rationale),
+					Done:        true,
+				}, nil
 			}
 			return Result{
-				Observation: obs,
+				Observation: res.Output,
 				Done:        true,
 			}, nil
 		})

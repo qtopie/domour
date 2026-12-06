@@ -166,6 +166,12 @@ func (s *InMemoryDeepMemoryStore) UpsertMemory(_ context.Context, item cognition
 			if item.Confidence > existing.Confidence {
 				existing.Confidence = item.Confidence
 			}
+			if item.Status != "" {
+				existing.Status = item.Status
+			}
+			if !item.ExpiresAt.IsZero() {
+				existing.ExpiresAt = item.ExpiresAt
+			}
 			existing.UpdatedAt = item.UpdatedAt
 			existing.SourceIDs = append(existing.SourceIDs, item.SourceIDs...)
 			s.memories[existingID] = existing
@@ -195,8 +201,15 @@ func (s *InMemoryDeepMemoryStore) Recall(_ context.Context, query string, scope 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	now := time.Now()
 	var matches []scored
 	for _, m := range s.memories {
+		if m.Status == cognition.MemoryStatusRejected {
+			continue
+		}
+		if !m.ExpiresAt.IsZero() && now.After(m.ExpiresAt) {
+			continue
+		}
 		if m.Scope != "" && m.Scope != "global" && scope != "" && m.Scope != scope {
 			continue
 		}
@@ -218,7 +231,6 @@ func (s *InMemoryDeepMemoryStore) Recall(_ context.Context, query string, scope 
 		matches = matches[:topK]
 	}
 
-	now := time.Now()
 	out := make([]cognition.DeepMemoryItem, 0, len(matches))
 	for _, m := range matches {
 		item := m.item
@@ -239,9 +251,11 @@ func (s *InMemoryDeepMemoryStore) Prune(_ context.Context, minConfidence float64
 	now := time.Now()
 	pruned := 0
 	for id, m := range s.memories {
+		isRejected := m.Status == cognition.MemoryStatusRejected
+		isExpired := !m.ExpiresAt.IsZero() && now.After(m.ExpiresAt)
 		tooLow := m.Confidence < minConfidence
 		tooOld := maxAge > 0 && now.Sub(m.UpdatedAt) > maxAge && m.HitCount == 0
-		if tooLow || tooOld {
+		if isRejected || isExpired || tooLow || tooOld {
 			delete(s.memories, id)
 			pruned++
 		}
@@ -297,5 +311,9 @@ func scoreMemoryMatch(qTokens map[string]struct{}, item cognition.DeepMemoryItem
 	if conf <= 0 {
 		conf = 0.5
 	}
-	return float64(overlap) * conf
+	score := float64(overlap) * conf
+	if item.Status == cognition.MemoryStatusVerified {
+		score *= 1.15
+	}
+	return score
 }

@@ -61,6 +61,18 @@
 - **Then** 决策目标核心为 `CorePrimary`，且标记 `FastPath=false`，交由 Primary Core 实施宏观任务分解
 - **Mapped Test:** `ark/spi/runtime/router_test.go:TestDefaultDualPathwayRouter_Routing`
 
+#### Scenario 8: [SPEC-SPI-008] 双通路角色/阶段偏好通过 Tag 画像路由（遵守 ModeMappings 约束）
+- **Given** 请求元数据包含 `meta["role"]`（如 `"planner"` / `"reviewer"` / `"executor"`）
+- **When** `DefaultDualPathwayRouter.Route` 生成 `RouteDecision` 并交由 `ModeMappings` 与 `ModelRegistry.QueryBestModel` 解析
+- **Then** `Router` 仅产出对应能力标签（如 `planner`/`reviewer` 产出 `CorePrimary` + `RequiredTags: ["reasoning"]`, `PreferTags: ["deep", "pro"]`；`executor` 产出 `PreferTags: ["flash", "fast"]`），选模全程仍受系统模式 `ModeMappings`（如 `stealth`/`survival` 的 `Exclude` 与 `Require`）约束，不绕过 `ModelRegistry`
+- **Mapped Test:** `ark/spi/runtime/router_test.go:TestDefaultDualPathwayRouter_RoleTagHints`
+
+#### Scenario 9: [SPEC-SPI-009] 临时双通路分流不污染 Session 粘性
+- **Given** 会话 `"s-sticky-1"` 当前粘性为 `ActiveProvider: "deepseek"`、`ActiveModel: "deepseek-v4-flash"`
+- **When** 该会话某轮因 `Router` 触发临时分流（`FastPath=true`、非空 `RequiredTags` 或 `Mode=="planner"`）而由其他模型执行并落盘历史
+- **Then** 历史消息正常追加，但持久化的 `Session.ActiveProvider` 与 `Session.ActiveModel` 保持原值不被覆写，避免后续普通对话被锁死在临时分流模型上
+- **Mapped Test:** `internal/app/assistant/router_stickiness_test.go:TestDualPathwayTemporaryRouting_PreservesSessionStickiness`
+
 ### Feature: DI 依赖注入与零依赖单机运行 (DI Containerization & Zero-Dependency Standalone)
 
 #### Scenario 6: [SPEC-SPI-006] App 函数选项依赖注入完备性

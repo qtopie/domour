@@ -8,6 +8,7 @@ import (
 )
 
 func TestRunWithGRPCServer(t *testing.T) {
+	t.Setenv("DOMOUR_INTERNAL_HTTP_ADDRESS", "127.0.0.1:0")
 	s := grpc.NewServer()
 
 	ctx, cancel := context.WithCancel(context.Background())

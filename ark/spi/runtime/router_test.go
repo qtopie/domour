@@ -2,6 +2,7 @@ package runtime_test
 
 import (
 	"context"
+	"reflect"
 	"testing"
 
 	"github.com/qtopie/domour/ark/spi/runtime"
@@ -49,5 +50,62 @@ func TestDefaultDualPathwayRouter_Routing(t *testing.T) {
 	}
 	if dec.TargetCore != runtime.CoreSecondary || !dec.FastPath {
 		t.Errorf("meta override failed, got %+v", dec)
+	}
+}
+
+// [SPEC-SPI-008] Role hints emit capability tags without bypassing ModeMappings / ModelRegistry.
+func TestDefaultDualPathwayRouter_RoleTagHints(t *testing.T) {
+	r := runtime.NewDefaultDualPathwayRouter()
+	ctx := context.Background()
+
+	cases := []struct {
+		role       string
+		wantCore   runtime.CoreTarget
+		wantFast   bool
+		wantMode   string
+		wantReq    []string
+		wantPrefer []string
+	}{
+		{
+			role:       "planner",
+			wantCore:   runtime.CorePrimary,
+			wantFast:   false,
+			wantMode:   "planner",
+			wantReq:    []string{"reasoning"},
+			wantPrefer: []string{"deep", "pro"},
+		},
+		{
+			role:       "reviewer",
+			wantCore:   runtime.CorePrimary,
+			wantFast:   false,
+			wantMode:   "react",
+			wantReq:    []string{"reasoning"},
+			wantPrefer: []string{"deep", "pro"},
+		},
+		{
+			role:       "executor",
+			wantCore:   runtime.CoreSecondary,
+			wantFast:   false,
+			wantMode:   "react",
+			wantReq:    nil,
+			wantPrefer: []string{"flash", "fast"},
+		},
+	}
+
+	for _, tc := range cases {
+		dec, err := r.Route(ctx, "s-role", "process task", map[string]string{"role": tc.role})
+		if err != nil {
+			t.Fatalf("role %q returned error: %v", tc.role, err)
+		}
+		if dec.TargetCore != tc.wantCore || dec.FastPath != tc.wantFast || dec.Mode != tc.wantMode {
+			t.Errorf("role %q got (%s, fast=%v, mode=%s), want (%s, fast=%v, mode=%s)",
+				tc.role, dec.TargetCore, dec.FastPath, dec.Mode, tc.wantCore, tc.wantFast, tc.wantMode)
+		}
+		if !reflect.DeepEqual(dec.RequiredTags, tc.wantReq) {
+			t.Errorf("role %q RequiredTags = %v, want %v", tc.role, dec.RequiredTags, tc.wantReq)
+		}
+		if !reflect.DeepEqual(dec.PreferTags, tc.wantPrefer) {
+			t.Errorf("role %q PreferTags = %v, want %v", tc.role, dec.PreferTags, tc.wantPrefer)
+		}
 	}
 }
