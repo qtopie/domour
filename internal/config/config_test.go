@@ -21,8 +21,8 @@ func TestLoadOrCreateDomourConfigCreatesDefault(t *testing.T) {
 	if got := cfg.ProxyForProvider("gemini-cli"); got != DefaultHTTPSProxy {
 		t.Fatalf("ProxyForProvider(gemini-cli) = %q, want %q", got, DefaultHTTPSProxy)
 	}
-	if got := cfg.DefaultProviderName(); got != "github-copilot-cli" {
-		t.Fatalf("DefaultProviderName() = %q, want %q", got, "github-copilot-cli")
+	if got := cfg.DefaultProviderName(); got != DefaultProvider {
+		t.Fatalf("DefaultProviderName() = %q, want %q", got, DefaultProvider)
 	}
 	if got := cfg.ServiceAppID("brain"); got != "domour-brain" {
 		t.Fatalf("ServiceAppID(brain) = %q, want %q", got, "domour-brain")

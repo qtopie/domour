@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os"
 	"sort"
 	"strings"
 
@@ -53,9 +54,22 @@ func fallbackCandidates(entry, requestedProvider, requestedModel string, cfg app
 		out[0].model = cfg.ProviderModel(out[0].provider)
 	}
 
-	// 2. Entry's configured provider.
+	// 2. Entry's configured provider (unless in dapr mode and entry is an unhealthy local provider,
+	// in which case prefer the cloud default provider first).
 	entry = strings.ToLower(strings.TrimSpace(entry))
-	if ep := cfg.EntryProvider(entry); ep != "" && !seen[ep] {
+	daprMode := strings.EqualFold(strings.TrimSpace(os.Getenv("DOMOUR_BRAIN_MODE")), "dapr")
+	ep := cfg.EntryProvider(entry)
+	dp := cfg.DefaultProviderName()
+	if daprMode && strings.TrimSpace(requestedProvider) == "" &&
+		ep != "" && proxy.IsLocalInferenceProvider(ep) && !proxy.IsProviderHealthy(ep) &&
+		dp != "" && !proxy.IsLocalInferenceProvider(dp) {
+		dm := cfg.DefaultModelName()
+		if dm == "" {
+			dm = cfg.ProviderModel(dp)
+		}
+		add(dp, dm)
+	}
+	if ep != "" && !seen[ep] {
 		em := cfg.EntryModel(entry)
 		if em == "" {
 			em = cfg.ProviderModel(ep)
@@ -64,7 +78,7 @@ func fallbackCandidates(entry, requestedProvider, requestedModel string, cfg app
 	}
 
 	// 3. Default provider.
-	if dp := cfg.DefaultProviderName(); dp != "" && !seen[dp] {
+	if dp != "" && !seen[dp] {
 		dm := cfg.DefaultModelName()
 		if dm == "" {
 			dm = cfg.ProviderModel(dp)

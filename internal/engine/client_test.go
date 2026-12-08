@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -310,4 +311,39 @@ func TestGetClientWithOverride_ConcurrentBindToolsNoRace(t *testing.T) {
 		}
 		seen[clients[i]] = struct{}{}
 	}
+}
+
+func TestGetClientWithOverride_DaprModePrefersCloudDefaultWhenLocalUnhealthy(t *testing.T) {
+	t.Setenv("DOMOUR_BRAIN_MODE", "dapr")
+	proxy.SetProviderHealth("llamacpp", false, errors.New("connection refused"))
+	t.Cleanup(func() {
+		proxy.SetProviderHealth("llamacpp", true, nil)
+	})
+
+	cfg := appconfig.DomourConfig{
+		DefaultProvider: "deepseek",
+		DefaultModel:    "deepseek-v4-flash",
+		Providers: map[string]appconfig.ProviderConfig{
+			"llamacpp": {Enabled: true, BaseURL: "http://127.0.0.1:38082/v1", Model: "gemma-2-2b"},
+			"deepseek": {Enabled: true, APIKey: "sk-ds", BaseURL: "https://api.deepseek.com", Model: "deepseek-v4-flash"},
+		},
+		Entries: map[string]appconfig.EntryConfig{
+			"chat": {Provider: "llamacpp", Model: "gemma-2-2b"},
+		},
+	}
+
+	cands := fallbackCandidates("chat", "", "", cfg)
+	if len(cands) == 0 || cands[0].provider != "deepseek" {
+		t.Fatalf("expected deepseek first in dapr mode when llamacpp is unhealthy, got %+v", cands)
+	}
+
+	client, err := resolveWithFallback(context.Background(), "chat", "", "", cfg,
+		fakeBuild(), fakeReady("deepseek"))
+	if err != nil {
+		t.Fatalf("expected fallback to deepseek, got err: %v", err)
+	}
+	if client.Provider() != "deepseek" {
+		t.Fatalf("expected resolved provider deepseek, got %q", client.Provider())
+	}
+	_ = os.Getenv("DOMOUR_BRAIN_MODE")
 }

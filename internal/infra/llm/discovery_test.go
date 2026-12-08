@@ -5,7 +5,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestDiscoverModelsOpenAICompatible(t *testing.T) {
@@ -103,5 +105,64 @@ func TestDiscoverModelsCLIUnsupported(t *testing.T) {
 	_, err := DiscoverModels(context.Background(), &Config{Provider: "github-copilot-cli"})
 	if !errors.Is(err, ErrModelDiscoveryUnsupported) {
 		t.Fatalf("DiscoverModels() error = %v, want ErrModelDiscoveryUnsupported", err)
+	}
+}
+
+func TestResolveLlamaCppBaseURL(t *testing.T) {
+	t.Setenv("DOMOUR_LLAMACPP_BASE_URL", "http://127.0.0.1:38082/v1")
+
+	if got := ResolveLlamaCppBaseURL("http://127.0.0.1:19999/v1"); got != "http://127.0.0.1:19999/v1" {
+		t.Fatalf("configured URL should win, got %q", got)
+	}
+	if got := ResolveLlamaCppBaseURL(""); got != "http://127.0.0.1:38082/v1" {
+		t.Fatalf("env URL should win over default, got %q", got)
+	}
+
+	t.Setenv("DOMOUR_LLAMACPP_BASE_URL", "")
+	if got := ResolveLlamaCppBaseURL(""); got != DefaultLlamaCppBaseURL {
+		t.Fatalf("expected DefaultLlamaCppBaseURL %q, got %q", DefaultLlamaCppBaseURL, got)
+	}
+}
+
+func TestDiscoverModelsRetryOnTransientFailure(t *testing.T) {
+	t.Parallel()
+
+	var attempts atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := attempts.Add(1)
+		if n < 3 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[{"id":"deepseek-v4-flash"}]}`))
+	}))
+	defer server.Close()
+
+	result, err := DiscoverModels(context.Background(), &Config{Provider: "deepseek", BaseURL: server.URL})
+	if err != nil {
+		t.Fatalf("DiscoverModels() error = %v, want retry recovery", err)
+	}
+	if attempts.Load() != 3 {
+		t.Fatalf("expected 3 attempts, got %d", attempts.Load())
+	}
+	if len(result.Models) != 1 || result.Models[0] != "deepseek-v4-flash" {
+		t.Fatalf("Models = %#v, want [deepseek-v4-flash]", result.Models)
+	}
+}
+
+func TestDiscoverModelsContextCancelDuringRetry(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+
+	_, err := DiscoverModels(ctx, &Config{Provider: "deepseek", BaseURL: server.URL})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected DeadlineExceeded, got %v", err)
 	}
 }

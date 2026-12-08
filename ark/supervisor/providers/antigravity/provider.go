@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -556,6 +557,10 @@ func (p *AntigravityProvider) SpawnSession(ctx context.Context, req supervisor.S
 				args = append(args, "--model", req.Model)
 			}
 
+			brainDirs := defaultBrainDirs()
+			preExisting := snapshotBrainDirIDs(brainDirs)
+			spawnStart := time.Now()
+
 			// Use WithoutCancel so async CLI spawns survive short-lived RPC/tool request contexts.
 			cmd, cleanup := supervisor.WrapCommandWithVProxy(context.WithoutCancel(ctx), agyPath, args, supervisor.LaunchOptions{
 				Workspace: req.Workspace,
@@ -568,14 +573,16 @@ func (p *AntigravityProvider) SpawnSession(ctx context.Context, req supervisor.S
 				if cmd.Process != nil {
 					pid = cmd.Process.Pid
 				}
+				doneCh := make(chan struct{})
 				go func() {
 					_ = cmd.Wait()
+					close(doneCh)
 					if cleanup != nil {
 						cleanup()
 					}
 				}()
 
-				sessionID := resolveSpawnedSessionID(ctx, pid, req.Workspace, 6*time.Second)
+				sessionID := resolveSpawnedSessionID(ctx, pid, spawnStart, preExisting, doneCh, 15*time.Second)
 
 				return &supervisor.SpawnResult{
 					SessionID: sessionID,
@@ -685,39 +692,183 @@ func (p *AntigravityProvider) InstructSession(ctx context.Context, req superviso
 	return nil, fmt.Errorf("failed to instruct session %s: neither agentapi, agy CLI nor IDE available", req.SessionID)
 }
 
-// resolveSpawnedSessionID 在 cli_spawn 拉起后短时轮询发现由该进程（或其 vproxy 子进程）创建的会话 ID，
+type spawnResolveDeps struct {
+	discoverSessions func() ([]*ActiveSessionInfo, error)
+	brainDirs        []string
+	isDescendant     func(pid, ancestorPID int) bool
+	pollInterval     time.Duration
+	now              func() time.Time
+}
+
+func defaultBrainDirs() []string {
+	homeDir, err := os.UserHomeDir()
+	if err != nil || homeDir == "" {
+		homeDir = os.Getenv("HOME")
+	}
+	if homeDir == "" {
+		homeDir = os.Getenv("USERPROFILE")
+	}
+	if homeDir == "" {
+		return nil
+	}
+	return []string{
+		filepath.Join(homeDir, ".gemini", "antigravity-cli", "brain"),
+		filepath.Join(homeDir, ".gemini", "antigravity", "brain"),
+		filepath.Join(homeDir, ".gemini", "antigravity-ide", "brain"),
+	}
+}
+
+func snapshotBrainDirIDs(brainDirs []string) map[string]struct{} {
+	snap := make(map[string]struct{})
+	for _, root := range brainDirs {
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if e.IsDir() {
+				snap[e.Name()] = struct{}{}
+			}
+		}
+	}
+	return snap
+}
+
+// resolveSpawnedSessionID 在 cli_spawn 拉起后短时轮询发现由该进程（或其 vproxy 子进程）创建的新会话 ID，
 // 以便上层监工工具可直接拿到 session_id 衔接 cosmos.agent_inspect / cosmos.agent_instruct。
-func resolveSpawnedSessionID(ctx context.Context, rootPID int, workspace string, timeout time.Duration) string {
+func resolveSpawnedSessionID(
+	ctx context.Context,
+	rootPID int,
+	spawnStart time.Time,
+	preExisting map[string]struct{},
+	processDone <-chan struct{},
+	timeout time.Duration,
+) string {
+	return resolveSpawnedSessionIDWithDeps(ctx, rootPID, spawnStart, preExisting, processDone, timeout, spawnResolveDeps{
+		discoverSessions: DiscoverRunningSessions,
+		brainDirs:        defaultBrainDirs(),
+		isDescendant:     isDescendantPID,
+		pollInterval:     150 * time.Millisecond,
+		now:              time.Now,
+	})
+}
+
+func resolveSpawnedSessionIDWithDeps(
+	ctx context.Context,
+	rootPID int,
+	spawnStart time.Time,
+	preExisting map[string]struct{},
+	processDone <-chan struct{},
+	timeout time.Duration,
+	deps spawnResolveDeps,
+) string {
 	if rootPID <= 0 || timeout <= 0 {
 		return ""
 	}
-	deadline := time.Now().Add(timeout)
-	cleanWS := filepath.Clean(workspace)
+	if deps.now == nil {
+		deps.now = time.Now
+	}
+	if deps.pollInterval <= 0 {
+		deps.pollInterval = 150 * time.Millisecond
+	}
+	if deps.isDescendant == nil {
+		deps.isDescendant = isDescendantPID
+	}
 
-	for {
-		sessions, err := DiscoverRunningSessions()
-		if err == nil {
-			for _, info := range sessions {
-				if info == nil || info.Process == nil || info.Process.ID == "" {
-					continue
-				}
-				p := info.Process
-				if p.PID == rootPID || isDescendantPID(p.PID, rootPID) {
-					return p.ID
-				}
-				if cleanWS != "" && cleanWS != "." && filepath.Clean(p.Workspace) == cleanWS && p.PID > 0 {
-					return p.ID
+	minModTime := spawnStart.Truncate(time.Second)
+
+	resolveOnce := func() string {
+		liveOwners := make(map[string]int)
+		if deps.discoverSessions != nil {
+			if sessions, err := deps.discoverSessions(); err == nil {
+				for _, info := range sessions {
+					if info == nil || info.Process == nil || info.Process.ID == "" {
+						continue
+					}
+					p := info.Process
+					if p.PID > 0 {
+						liveOwners[p.ID] = p.PID
+					}
+					if p.PID > 0 && (p.PID == rootPID || deps.isDescendant(p.PID, rootPID)) {
+						if _, existed := preExisting[p.ID]; !existed {
+							return p.ID
+						}
+					}
 				}
 			}
 		}
 
-		if time.Now().After(deadline) {
+		type brainCandidate struct {
+			id      string
+			modTime time.Time
+		}
+		var candidates []brainCandidate
+		seen := make(map[string]struct{})
+		for _, root := range deps.brainDirs {
+			entries, err := os.ReadDir(root)
+			if err != nil {
+				continue
+			}
+			for _, e := range entries {
+				if !e.IsDir() {
+					continue
+				}
+				id := e.Name()
+				if _, dup := seen[id]; dup {
+					continue
+				}
+				if _, existed := preExisting[id]; existed {
+					continue
+				}
+				info, err := e.Info()
+				if err != nil || info.ModTime().Before(minModTime) {
+					continue
+				}
+				if ownerPID, hasOwner := liveOwners[id]; hasOwner && ownerPID > 0 && ownerPID != rootPID && !deps.isDescendant(ownerPID, rootPID) {
+					continue
+				}
+				seen[id] = struct{}{}
+				candidates = append(candidates, brainCandidate{id: id, modTime: info.ModTime()})
+			}
+		}
+		if len(candidates) == 0 {
+			return ""
+		}
+		sort.Slice(candidates, func(i, j int) bool {
+			return candidates[i].modTime.After(candidates[j].modTime)
+		})
+		return candidates[0].id
+	}
+
+	if id := resolveOnce(); id != "" {
+		return id
+	}
+
+	if processDone != nil {
+		select {
+		case <-processDone:
+			return resolveOnce()
+		default:
+		}
+	}
+
+	deadline := deps.now().Add(timeout)
+	ticker := time.NewTicker(deps.pollInterval)
+	defer ticker.Stop()
+
+	for {
+		if deps.now().After(deadline) {
 			return ""
 		}
 		select {
 		case <-ctx.Done():
 			return ""
-		case <-time.After(150 * time.Millisecond):
+		case <-processDone:
+			return resolveOnce()
+		case <-ticker.C:
+			if id := resolveOnce(); id != "" {
+				return id
+			}
 		}
 	}
 }
@@ -727,7 +878,7 @@ func isDescendantPID(pid, ancestorPID int) bool {
 		return false
 	}
 	cur := pid
-	for depth := 0; depth < 4 && cur > 1; depth++ {
+	for depth := 0; depth < 8 && cur > 1; depth++ {
 		ppid, ok := readPPID(cur)
 		if !ok || ppid <= 0 {
 			return false

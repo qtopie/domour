@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -467,7 +468,7 @@ func ResolveConfig(entry string, domourCfg appconfig.DomourConfig) Config {
 		domourCfg.DefaultProviderName(),
 	)
 	if provider == "" {
-		provider = "github-copilot-cli"
+		provider = appconfig.DefaultProvider
 	}
 
 	return Config{
@@ -512,6 +513,17 @@ func (c *Client) BaseURL() string {
 	return c.baseURL
 }
 
+// IsLocalInferenceProvider reports whether provider is a local inference
+// runtime (e.g. llamacpp, ollama) whose endpoint reachability is required.
+func IsLocalInferenceProvider(provider string) bool {
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "llamacpp", "llama.cpp", "llama_cpp", "ollama":
+		return true
+	default:
+		return false
+	}
+}
+
 func (c *Client) IsReady(ctx context.Context) (bool, error) {
 	// If it's a CLI-based model, use its specialized IsReady check
 	if cliModel, ok := c.Chat.(interface {
@@ -527,13 +539,31 @@ func (c *Client) IsReady(ctx context.Context) (bool, error) {
 		BaseURL:  c.baseURL,
 	})
 	if err == nil {
+		SetProviderHealth(c.provider, true, nil)
 		return true, nil
 	}
 
-	if strings.Contains(err.Error(), "unsupported provider") || strings.Contains(err.Error(), "not supported") {
+	if errors.Is(err, brainllm.ErrModelDiscoveryUnsupported) ||
+		strings.Contains(err.Error(), "unsupported provider") ||
+		strings.Contains(err.Error(), "not supported") {
 		return true, nil // Treat as ready if discovery is just not implemented
 	}
 
+	// Local inference endpoints (e.g. llamacpp) must actually be reachable;
+	// mark unhealthy so provider resolution falls back to a healthy provider.
+	if IsLocalInferenceProvider(c.provider) {
+		SetProviderHealth(c.provider, false, err)
+		return false, err
+	}
+
+	// For cloud API providers, model discovery failure must not abort the chat
+	// turn when a configured/default model is already available.
+	if strings.TrimSpace(c.model) != "" {
+		log.Printf("[Proxy] WARN: model discovery failed for provider %s (continuing with configured model %q): %v", c.provider, c.model, err)
+		return true, nil
+	}
+
+	SetProviderHealth(c.provider, false, err)
 	return false, err
 }
 

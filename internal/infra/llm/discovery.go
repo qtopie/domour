@@ -9,7 +9,13 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"time"
 )
+
+var discoveryRetryBackoffs = []time.Duration{
+	200 * time.Millisecond,
+	500 * time.Millisecond,
+}
 
 var ErrModelDiscoveryUnsupported = errors.New("model discovery is not supported for this provider")
 
@@ -68,10 +74,7 @@ func discoverOpenAIModels(ctx context.Context, cfg Config) (DiscoveryResult, err
 
 func discoverLlamaCppModels(ctx context.Context, cfg Config) (DiscoveryResult, error) {
 	provider := normalizeDiscoveryProvider(cfg.Provider)
-	baseURL := strings.TrimSpace(cfg.BaseURL)
-	if baseURL == "" {
-		baseURL = "http://127.0.0.1:8082/v1"
-	}
+	baseURL := ResolveLlamaCppBaseURL(cfg.BaseURL)
 	endpoint := ensureModelsEndpoint(baseURL)
 	models, err := fetchOpenAIModels(ctx, endpoint, cfg)
 	if err != nil {
@@ -99,11 +102,9 @@ func discoverGeminiModels(ctx context.Context, cfg Config) (DiscoveryResult, err
 	if err != nil {
 		return DiscoveryResult{}, err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return DiscoveryResult{}, fmt.Errorf("build gemini discovery request: %w", err)
-	}
-	response, err := effectiveHTTPClient(httpClient).Do(request)
+	response, err := doDiscoveryRequestWithRetry(ctx, effectiveHTTPClient(httpClient), func() (*http.Request, error) {
+		return http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	})
 	if err != nil {
 		return DiscoveryResult{}, fmt.Errorf("request gemini models: %w", err)
 	}
@@ -141,15 +142,16 @@ func fetchOpenAIModels(ctx context.Context, endpoint string, cfg Config) ([]stri
 	if err != nil {
 		return nil, err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return nil, fmt.Errorf("build model discovery request: %w", err)
-	}
-	if apiKey := strings.TrimSpace(cfg.APIKey); apiKey != "" {
-		request.Header.Set("Authorization", "Bearer "+apiKey)
-	}
-
-	response, err := effectiveHTTPClient(httpClient).Do(request)
+	response, err := doDiscoveryRequestWithRetry(ctx, effectiveHTTPClient(httpClient), func() (*http.Request, error) {
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+		if err != nil {
+			return nil, fmt.Errorf("build model discovery request: %w", err)
+		}
+		if apiKey := strings.TrimSpace(cfg.APIKey); apiKey != "" {
+			request.Header.Set("Authorization", "Bearer "+apiKey)
+		}
+		return request, nil
+	})
 	if err != nil {
 		return nil, fmt.Errorf("request model discovery: %w", err)
 	}
@@ -248,4 +250,46 @@ func normalizeModelList(models []string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// doDiscoveryRequestWithRetry executes an HTTP discovery request with bounded
+// retries and backoff on transient transport or 5xx/429 errors, honoring ctx.
+func doDiscoveryRequestWithRetry(ctx context.Context, client *http.Client, buildReq func() (*http.Request, error)) (*http.Response, error) {
+	maxAttempts := len(discoveryRetryBackoffs) + 1
+	var lastErr error
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		req, err := buildReq()
+		if err != nil {
+			return nil, err
+		}
+		resp, err := client.Do(req)
+		if err == nil {
+			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+				return resp, nil
+			}
+			// Only retry on transient server/rate-limit errors.
+			if (resp.StatusCode < 500 && resp.StatusCode != http.StatusTooManyRequests) || attempt == maxAttempts-1 {
+				return resp, nil
+			}
+			resp.Body.Close()
+			lastErr = fmt.Errorf("unexpected status %d", resp.StatusCode)
+		} else {
+			lastErr = err
+			if attempt == maxAttempts-1 {
+				return nil, lastErr
+			}
+		}
+
+		timer := time.NewTimer(discoveryRetryBackoffs[attempt])
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
+	}
+	return nil, lastErr
 }

@@ -18,6 +18,7 @@ import (
 )
 
 const DefaultHTTPSProxy = ""
+const DefaultProvider = "deepseek"
 
 type ProviderConfig struct {
 	HTTPSProxy            string   `json:"https_proxy"`
@@ -280,8 +281,17 @@ func (c DomourConfig) APIKeyForProvider(provider string) string {
 }
 
 func (c DomourConfig) BaseURLForProvider(provider string) string {
+	p := normalizeProviderKey(provider)
 	if c.Providers != nil {
-		return strings.TrimSpace(c.Providers[normalizeProviderKey(provider)].BaseURL)
+		if baseURL := strings.TrimSpace(c.Providers[p].BaseURL); baseURL != "" {
+			return baseURL
+		}
+	}
+	if p != "" {
+		envKey := "DOMOUR_" + strings.ToUpper(strings.ReplaceAll(p, "-", "_")) + "_BASE_URL"
+		if envVal := strings.TrimSpace(os.Getenv(envKey)); envVal != "" {
+			return envVal
+		}
 	}
 	return ""
 }
@@ -605,7 +615,7 @@ func defaultDomourConfig() DomourConfig {
 	home := DomourHomeDir()
 	return DomourConfig{
 		HTTPSProxy:      DefaultHTTPSProxy,
-		DefaultProvider: "github-copilot-cli",
+		DefaultProvider: DefaultProvider,
 		Providers: map[string]ProviderConfig{
 			"gemini": {
 				HTTPSProxy: DefaultHTTPSProxy,

@@ -118,9 +118,9 @@ func SetModel(_ context.Context, req SetModelRequest) (SetModelResponse, error) 
 	provider := strings.TrimSpace(req.Provider)
 	if provider == "" {
 		if entry == "" {
-			provider = firstNonEmpty(cfg.DefaultProviderName(), "github-copilot-cli")
+			provider = firstNonEmpty(cfg.DefaultProviderName(), appconfig.DefaultProvider)
 		} else {
-			provider = firstNonEmpty(cfg.EntryProvider(entry), cfg.DefaultProviderName(), "github-copilot-cli")
+			provider = firstNonEmpty(cfg.EntryProvider(entry), cfg.DefaultProviderName(), appconfig.DefaultProvider)
 		}
 	}
 

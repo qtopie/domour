@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 
 	"github.com/cloudwego/eino-ext/components/model/openai"
@@ -13,6 +14,22 @@ import (
 	"github.com/qtopie/domour/internal/infra/llm/cli"
 	"github.com/qtopie/domour/internal/infra/llm/runtime"
 )
+
+// DefaultLlamaCppBaseURL is the last-resort fallback base URL for llamacpp
+// when neither config nor environment variables specify one.
+const DefaultLlamaCppBaseURL = "http://127.0.0.1:8082/v1"
+
+// ResolveLlamaCppBaseURL returns the configured base URL, falling back to
+// DOMOUR_LLAMACPP_BASE_URL, and finally DefaultLlamaCppBaseURL.
+func ResolveLlamaCppBaseURL(configured string) string {
+	if v := strings.TrimSpace(configured); v != "" {
+		return v
+	}
+	if v := strings.TrimSpace(os.Getenv("DOMOUR_LLAMACPP_BASE_URL")); v != "" {
+		return v
+	}
+	return DefaultLlamaCppBaseURL
+}
 
 type Config struct {
 	Provider string // "openai", "llamacpp", "gemini", "qwen", "gemini-cli", "github-copilot-cli", "qodercli"
@@ -136,9 +153,7 @@ func NewChatModel(ctx context.Context, cfg *Config) (model.ChatModel, error) {
 		return newOpenAICompatibleChatModel(ctx, httpClient, deepseekCfg)
 	case "llamacpp", "llama.cpp", "llama_cpp":
 		llamacppCfg := *cfg
-		if strings.TrimSpace(llamacppCfg.BaseURL) == "" {
-			llamacppCfg.BaseURL = "http://127.0.0.1:8082/v1"
-		}
+		llamacppCfg.BaseURL = ResolveLlamaCppBaseURL(llamacppCfg.BaseURL)
 		if strings.TrimSpace(llamacppCfg.APIKey) == "" {
 			llamacppCfg.APIKey = "llamacpp"
 		}

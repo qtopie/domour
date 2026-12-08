@@ -12,8 +12,8 @@ import (
 
 func TestResolveConfigDefaults(t *testing.T) {
 	cfg := ResolveConfig("chat", appconfig.DomourConfig{})
-	if cfg.Provider != "github-copilot-cli" {
-		t.Fatalf("ResolveConfig().Provider = %q, want %q", cfg.Provider, "github-copilot-cli")
+	if cfg.Provider != "deepseek" {
+		t.Fatalf("ResolveConfig().Provider = %q, want %q", cfg.Provider, "deepseek")
 	}
 	if cfg.Model != "" {
 		t.Fatalf("ResolveConfig().Model = %q, want empty", cfg.Model)
@@ -65,24 +65,24 @@ func TestResolveConfigFallsBackToProviderProxy(t *testing.T) {
 	cfg := ResolveConfig("autopilot", appconfig.DomourConfig{
 		HTTPSProxy: "http://global:1080",
 		Providers: map[string]appconfig.ProviderConfig{
-			"github-copilot-cli": {
-				HTTPSProxy: "http://copilot:1080",
-				APIKey:     "copilot-key",
-				BaseURL:    "http://copilot.local/v1",
+			"deepseek": {
+				HTTPSProxy: "http://deepseek:1080",
+				APIKey:     "deepseek-key",
+				BaseURL:    "http://deepseek.local/v1",
 			},
 		},
 	})
-	if cfg.Provider != "github-copilot-cli" {
-		t.Fatalf("ResolveConfig().Provider = %q, want %q", cfg.Provider, "github-copilot-cli")
+	if cfg.Provider != "deepseek" {
+		t.Fatalf("ResolveConfig().Provider = %q, want %q", cfg.Provider, "deepseek")
 	}
-	if cfg.APIKey != "copilot-key" {
-		t.Fatalf("ResolveConfig().APIKey = %q, want %q", cfg.APIKey, "copilot-key")
+	if cfg.APIKey != "deepseek-key" {
+		t.Fatalf("ResolveConfig().APIKey = %q, want %q", cfg.APIKey, "deepseek-key")
 	}
-	if cfg.BaseURL != "http://copilot.local/v1" {
-		t.Fatalf("ResolveConfig().BaseURL = %q, want %q", cfg.BaseURL, "http://copilot.local/v1")
+	if cfg.BaseURL != "http://deepseek.local/v1" {
+		t.Fatalf("ResolveConfig().BaseURL = %q, want %q", cfg.BaseURL, "http://deepseek.local/v1")
 	}
-	if cfg.ProxyURL != "http://copilot:1080" {
-		t.Fatalf("ResolveConfig().ProxyURL = %q, want %q", cfg.ProxyURL, "http://copilot:1080")
+	if cfg.ProxyURL != "http://deepseek:1080" {
+		t.Fatalf("ResolveConfig().ProxyURL = %q, want %q", cfg.ProxyURL, "http://deepseek:1080")
 	}
 }
 
@@ -319,6 +319,45 @@ func TestProviderHealthCheckAndPassiveRemoval(t *testing.T) {
 	_, err = New(ctx, Config{Provider: providerName})
 	if err != nil {
 		t.Fatalf("Expected New() to succeed after health recovery, but got: %v", err)
+	}
+}
+
+func TestClientIsReady_LocalInferenceUnreachableVsCloudDegraded(t *testing.T) {
+	// Reset health state after test so other tests are unaffected.
+	t.Cleanup(func() {
+		statusMu.Lock()
+		delete(statuses, "llamacpp")
+		delete(statuses, "deepseek")
+		statusMu.Unlock()
+	})
+
+	// 1. Dead local inference endpoint (llamacpp) must report not ready.
+	localClient := &Client{
+		Type:     "api",
+		provider: "llamacpp",
+		model:    "gemma-2-2b",
+		baseURL:  "http://127.0.0.1:1/v1",
+	}
+	ready, err := localClient.IsReady(context.Background())
+	if ready || err == nil {
+		t.Fatalf("expected unreachable llamacpp to be not ready, got ready=%v err=%v", ready, err)
+	}
+	if IsProviderHealthy("llamacpp") {
+		t.Fatalf("expected llamacpp to be marked unhealthy after failed readiness probe")
+	}
+
+	// 2. Cloud API provider (deepseek) with a configured model must degrade
+	// gracefully when discovery fails rather than aborting the chat turn.
+	cloudClient := &Client{
+		Type:     "api",
+		provider: "deepseek",
+		model:    "deepseek-v4-flash",
+		apiKey:   "sk-test",
+		baseURL:  "http://127.0.0.1:1",
+	}
+	ready, err = cloudClient.IsReady(context.Background())
+	if !ready || err != nil {
+		t.Fatalf("expected cloud provider with configured model to degrade gracefully, got ready=%v err=%v", ready, err)
 	}
 }
 
