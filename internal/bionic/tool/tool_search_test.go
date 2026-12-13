@@ -28,7 +28,7 @@ func TestSearchGrepTool(t *testing.T) {
 
 	t.Run("Basic search", func(t *testing.T) {
 		result, err := manager.Execute(context.Background(), Command{
-			Action: "search.grep",
+			Action: "grep_search",
 			Input: map[string]interface{}{
 				"pattern": "Sniphunt",
 				"dir":     tmpDir,
@@ -48,7 +48,7 @@ func TestSearchGrepTool(t *testing.T) {
 
 	t.Run("No matches", func(t *testing.T) {
 		result, err := manager.Execute(context.Background(), Command{
-			Action: "search.grep",
+			Action: "grep_search",
 			Input: map[string]interface{}{
 				"pattern": "nonexistent",
 				"dir":     tmpDir,
@@ -65,13 +65,69 @@ func TestSearchGrepTool(t *testing.T) {
 
 	t.Run("Missing pattern", func(t *testing.T) {
 		_, err := manager.Execute(context.Background(), Command{
-			Action: "search.grep",
+			Action: "grep_search",
 			Input: map[string]interface{}{
 				"dir": tmpDir,
 			},
 		})
 		if err == nil {
 			t.Error("expected error for missing pattern, got nil")
+		}
+	})
+
+	t.Run("Case insensitive, extensions without dot, files_only, context_lines, binary skip", func(t *testing.T) {
+		if err := os.WriteFile(filepath.Join(tmpDir, "code.go"), []byte("line1\nSnIpHuNtMatch\nline3\n"), 0644); err != nil {
+			t.Fatalf("write code.go: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(tmpDir, "blob.bin"), []byte{'a', 0x00, 's', 'n', 'i', 'p', 'h', 'u', 'n', 't'}, 0644); err != nil {
+			t.Fatalf("write blob.bin: %v", err)
+		}
+		if err := os.MkdirAll(filepath.Join(tmpDir, "node_modules/pkg"), 0755); err != nil {
+			t.Fatalf("mkdir node_modules: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(tmpDir, "node_modules/pkg/a.go"), []byte("sniphuntmatch"), 0644); err != nil {
+			t.Fatalf("write node_modules file: %v", err)
+		}
+
+		// case_insensitive + extensions without dot + context_lines
+		res, err := manager.Execute(context.Background(), Command{
+			Action: "grep_search",
+			Input: map[string]interface{}{
+				"pattern":          "sniphuntmatch",
+				"extensions":       "go",
+				"case_insensitive": true,
+				"context_lines":    1,
+			},
+			Meta: map[string]string{"workspace": tmpDir},
+		})
+		if err != nil {
+			t.Fatalf("grep_search failed: %v", err)
+		}
+		if !strings.Contains(res.Observation, "code.go:2: SnIpHuNtMatch") || !strings.Contains(res.Observation, "code.go-1- line1") {
+			t.Fatalf("expected match with context, got: %q", res.Observation)
+		}
+		if strings.Contains(res.Observation, "node_modules") || strings.Contains(res.Observation, "blob.bin") {
+			t.Fatalf("expected node_modules and binary skipped, got: %q", res.Observation)
+		}
+
+		// files_only
+		filesRes, err := manager.Execute(context.Background(), Command{
+			Action: "grep_search",
+			Input: map[string]interface{}{
+				"pattern":          "sniphunt",
+				"case_insensitive": true,
+				"files_only":       true,
+			},
+			Meta: map[string]string{"workspace": tmpDir},
+		})
+		if err != nil {
+			t.Fatalf("grep_search files_only failed: %v", err)
+		}
+		if !strings.Contains(filesRes.Observation, "hello.txt") || !strings.Contains(filesRes.Observation, "code.go") {
+			t.Fatalf("expected hello.txt and code.go, got: %q", filesRes.Observation)
+		}
+		if strings.Contains(filesRes.Observation, "Sniphunt is fast") {
+			t.Fatalf("expected files_only not to include line contents, got: %q", filesRes.Observation)
 		}
 	})
 }

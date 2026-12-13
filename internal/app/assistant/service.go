@@ -2,6 +2,7 @@ package assistant
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
@@ -10,11 +11,14 @@ import (
 	"github.com/cloudwego/eino/schema"
 	domourmodel "github.com/qtopie/domour/ark/cognitor"
 	"github.com/qtopie/domour/ark/session"
+	"github.com/qtopie/domour/ark/spi/capability"
 	"github.com/qtopie/domour/ark/spi/cognition"
 	infraspi "github.com/qtopie/domour/ark/spi/infra"
 	runtimespi "github.com/qtopie/domour/ark/spi/runtime"
+	"github.com/qtopie/domour/ark/spi/security"
 	"github.com/qtopie/domour/internal/app/assistant/shared"
 	bioniccontext "github.com/qtopie/domour/internal/bionic/context"
+	"github.com/qtopie/domour/internal/bionic/tool"
 	"github.com/qtopie/domour/internal/brain"
 	"github.com/qtopie/domour/internal/cognitor/proxy"
 	appconfig "github.com/qtopie/domour/internal/config"
@@ -37,6 +41,13 @@ type AssistantService struct {
 	preTurnHooks      []runtimespi.PreTurnHook
 	deepMemoryStore   cognition.DeepMemoryStore
 	sleepConsolidator *brain.SleepConsolidator
+	taskManager       capability.TaskManager
+	questionAsker     capability.QuestionAsker
+	stepHandler       capability.StepHandler
+	scheduler         capability.Scheduler
+	scheduleHandler   capability.ScheduleTriggerHandler
+	sandboxPolicy     *capability.SandboxPolicy
+	securityGate      security.SecurityGate
 	compressInFlight  sync.Map
 }
 
@@ -109,6 +120,61 @@ func WithServiceSleepConsolidator(sc *brain.SleepConsolidator) AssistantServiceO
 	}
 }
 
+func WithServiceTaskManager(tm capability.TaskManager) AssistantServiceOption {
+	return func(s *AssistantService) {
+		if tm != nil {
+			s.taskManager = tm
+		}
+	}
+}
+
+func WithServiceQuestionAsker(qa capability.QuestionAsker) AssistantServiceOption {
+	return func(s *AssistantService) {
+		if qa != nil {
+			s.questionAsker = qa
+		}
+	}
+}
+
+func WithServiceStepHandler(fn capability.StepHandler) AssistantServiceOption {
+	return func(s *AssistantService) {
+		if fn != nil {
+			s.stepHandler = fn
+		}
+	}
+}
+
+func WithServiceScheduler(sched capability.Scheduler) AssistantServiceOption {
+	return func(s *AssistantService) {
+		if sched != nil {
+			s.scheduler = sched
+		}
+	}
+}
+
+func WithServiceScheduleTriggerHandler(fn capability.ScheduleTriggerHandler) AssistantServiceOption {
+	return func(s *AssistantService) {
+		if fn != nil {
+			s.scheduleHandler = fn
+		}
+	}
+}
+
+func WithServiceSandboxPolicy(policy capability.SandboxPolicy) AssistantServiceOption {
+	return func(s *AssistantService) {
+		p := policy
+		s.sandboxPolicy = &p
+	}
+}
+
+func WithServiceSecurityGate(gate security.SecurityGate) AssistantServiceOption {
+	return func(s *AssistantService) {
+		if gate != nil {
+			s.securityGate = gate
+		}
+	}
+}
+
 func NewAssistantService(
 	eng engine.Engine,
 	store session.Store,
@@ -136,8 +202,49 @@ func NewAssistantService(
 		s.orchestrator = engine.NewLocalOrchestrator(eng.Cognitor(), eng.Executor(), s.eb)
 	}
 	s.bindOrchestratorCognition()
+	s.bindToolManagerExtensions()
 	s.applyOrchestratorWrapper()
 	return s
+}
+
+func (s *AssistantService) bindToolManagerExtensions() {
+	if s.engine == nil || s.engine.Executor() == nil {
+		return
+	}
+	tm := s.engine.Executor().ToolManager()
+	if tm == nil {
+		return
+	}
+	if s.taskManager != nil {
+		tm.SetTaskManager(s.taskManager)
+	}
+	if s.questionAsker != nil {
+		tm.SetQuestionAsker(s.questionAsker)
+	}
+	if s.stepHandler != nil {
+		tm.SetStepHandler(s.stepHandler)
+	}
+	if s.scheduler != nil {
+		tm.SetScheduler(s.scheduler)
+	}
+	if s.sandboxPolicy != nil {
+		tm.SetSandboxPolicy(*s.sandboxPolicy)
+	}
+	if s.securityGate != nil {
+		tm.SetSecurityGate(s.securityGate)
+	}
+	if ls, ok := tm.Scheduler().(*tool.LocalScheduler); ok && ls != nil {
+		if s.scheduleHandler != nil {
+			ls.SetTriggerHandler(s.scheduleHandler)
+		} else if s.eb != nil && !ls.HasTriggerHandler() {
+			eb := s.eb
+			ls.SetTriggerHandler(func(ev capability.ScheduleEvent) {
+				if payload, err := json.Marshal(ev); err == nil {
+					_ = eb.Publish(context.Background(), "agent/schedule/triggered", payload)
+				}
+			})
+		}
+	}
 }
 
 func (s *AssistantService) applyOrchestratorWrapper() {
@@ -419,6 +526,7 @@ func (s *AssistantService) RebindOptions(store session.Store, opts ...AssistantS
 		}
 	}
 	s.bindOrchestratorCognition()
+	s.bindToolManagerExtensions()
 	s.applyOrchestratorWrapper()
 }
 

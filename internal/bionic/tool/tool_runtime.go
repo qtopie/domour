@@ -9,9 +9,9 @@ import (
 	"strings"
 )
 
-// NewRuntimeInfoTool returns a ToolSpec for the 'runtime.info' internal tool.
+// NewRuntimeInfoTool returns a ToolSpec for the 'get_runtime_info' internal tool.
 func NewRuntimeInfoTool() ToolSpec {
-	return NewInternalTool("runtime.info", "Retrieve system runtime details (OS type, Architecture, CPU count, Go version, Hostname, Working directory)", func(ctx context.Context, command Command) (Result, error) {
+	spec := NewInternalTool("get_runtime_info", "Retrieve system runtime details (OS type, Architecture, CPU count, Go version, Hostname, Working directory)", func(ctx context.Context, command Command) (Result, error) {
 		hostname, _ := os.Hostname()
 		cwd, _ := os.Getwd()
 		ws := strings.TrimSpace(command.Meta["workspace"])
@@ -43,4 +43,6 @@ func NewRuntimeInfoTool() ToolSpec {
 			},
 		}, nil
 	})
+	spec.Capabilities = []ToolCapability{ToolCapReadOnly}
+	return spec
 }

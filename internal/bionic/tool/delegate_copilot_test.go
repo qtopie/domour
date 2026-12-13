@@ -17,7 +17,7 @@ import (
 
 func TestNewCopilotDelegateTool_Spec(t *testing.T) {
 	spec := NewCopilotDelegateTool()
-	if spec.Name != "delegate.copilot" {
+	if spec.Name != "delegate_copilot" {
 		t.Errorf("unexpected tool name: %s", spec.Name)
 	}
 	if spec.Kind != ToolKindInternal {
@@ -61,7 +61,7 @@ func TestCopilotDelegateRuntime_MissingTask(t *testing.T) {
 
 	rt := &copilotDelegateRuntime{agent: agent}
 	_, err := rt.Invoke(context.Background(), Command{
-		Action: "delegate.copilot",
+		Action: "delegate_copilot",
 		Input:  map[string]interface{}{},
 	})
 	if err == nil || !strings.Contains(err.Error(), "'task' input is required") {

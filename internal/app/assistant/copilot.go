@@ -115,6 +115,13 @@ func (s *AssistantService) Copilot(ctx context.Context, req shared.MotorCopilotR
 		return fmt.Errorf("subscribe stream: %w", err)
 	}
 
+	wfMeta := map[string]string{
+		"target_core": string(routeDec.TargetCore),
+	}
+	if role := strings.TrimSpace(routeDec.Meta["role"]); role != "" {
+		wfMeta["role"] = role
+	}
+
 	input := engine.AgentWorkflowInput{
 		SessionID:   sessionID,
 		Workspace:   effectiveWorkspace,
@@ -124,6 +131,7 @@ func (s *AssistantService) Copilot(ctx context.Context, req shared.MotorCopilotR
 		StreamFinal: true,
 		Stage:       "copilot",
 		Reasoning:   routeDec.Mode,
+		Meta:        wfMeta,
 	}
 
 	_, err = s.orchestrator.StartWorkflow(ctx, workflowID, input)

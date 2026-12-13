@@ -40,6 +40,7 @@ func (m *Manager) NewActivateSkillTool() ToolSpec {
 			Required: true,
 		},
 	})
+	spec.Capabilities = []ToolCapability{ToolCapPlanning}
 	return spec
 }
 

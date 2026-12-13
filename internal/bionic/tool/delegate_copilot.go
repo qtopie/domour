@@ -163,10 +163,11 @@ func NewCopilotDelegateTool() ToolSpec {
 	}
 
 	return ToolSpec{
-		Name:        "delegate.copilot",
-		Kind:        ToolKindInternal,
-		Description: "Delegate a coding or shell task to GitHub Copilot CLI. The Brainstem Veto intercepts all tool calls in real time via the hook system.",
-		Params:      schema.NewParamsOneOfByParams(params),
+		Name:         "delegate_copilot",
+		Kind:         ToolKindInternal,
+		Description:  "Delegate a coding or shell task to GitHub Copilot CLI. The Brainstem Veto intercepts all tool calls in real time via the hook system.",
+		Capabilities: []ToolCapability{ToolCapDelegate},
+		Params:       schema.NewParamsOneOfByParams(params),
 		Load: func(ctx context.Context) (ToolRuntime, error) {
 			vetoLevel := copilot.VetoLevelAllowAll // default: allow all
 			veto := copilot.NewVetoEngine(vetoLevel)
@@ -187,13 +188,18 @@ type copilotDelegateRuntime struct {
 func (r *copilotDelegateRuntime) Invoke(ctx context.Context, command Command) (Result, error) {
 	task, _ := command.Input["task"].(string)
 	if strings.TrimSpace(task) == "" {
-		return Result{}, fmt.Errorf("delegate.copilot: 'task' input is required")
+		return Result{}, fmt.Errorf("delegate_copilot: 'task' input is required")
+	}
+
+	workDir := strings.TrimSpace(stringInput(command.Input, "work_dir"))
+	if workDir == "" {
+		workDir = strings.TrimSpace(command.Meta["workspace"])
 	}
 
 	dt := DelegateTask{
 		Task:      task,
 		SessionID: stringInput(command.Input, "session_id"),
-		WorkDir:   stringInput(command.Input, "work_dir"),
+		WorkDir:   workDir,
 		Meta: map[string]string{
 			"model":           stringInput(command.Input, "model"),
 			"allow_tools":     stringInput(command.Input, "allow_tools"),

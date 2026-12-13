@@ -53,9 +53,9 @@ func GetEinoToolSchemas(tools []ToolInfo) []*schema.ToolInfo {
 // GetEinoToolSchema returns a specific tool's Eino schema with detailed parameter info.
 func GetEinoToolSchema(name string) *schema.ToolInfo {
 	switch name {
-	case "shell.exec":
+	case "run_command":
 		return &schema.ToolInfo{
-			Name: "shell.exec",
+			Name: "run_command",
 			Desc: "Execute a local shell command through the motor-managed CLI runtime",
 			ParamsOneOf: schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{
 				"command": {
@@ -68,13 +68,28 @@ func GetEinoToolSchema(name string) *schema.ToolInfo {
 					Desc:     "Optional directory to run the command in",
 					Required: false,
 				},
+				"timeout": {
+					Type:     schema.Number,
+					Desc:     "Optional execution timeout in seconds",
+					Required: false,
+				},
+				"stdin": {
+					Type:     schema.String,
+					Desc:     "Optional standard input text passed to the command",
+					Required: false,
+				},
+				"background": {
+					Type:     schema.Boolean,
+					Desc:     "Run the command in the background and return a task_id for manage_task (default false)",
+					Required: false,
+				},
 			}),
 		}
 
-	case "search.grep":
+	case "grep_search":
 		return &schema.ToolInfo{
-			Name: "search.grep",
-			Desc: "Search file contents using sniphunt (regex supported)",
+			Name: "grep_search",
+			Desc: "Search file contents using sniphunt (regex, case-insensitive, context lines, and files-only supported)",
 			ParamsOneOf: schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{
 				"pattern": {
 					Type:     schema.String,
@@ -91,12 +106,32 @@ func GetEinoToolSchema(name string) *schema.ToolInfo {
 					Desc:     "Optional comma-separated extensions (e.g. 'go,md')",
 					Required: false,
 				},
+				"case_insensitive": {
+					Type:     schema.Boolean,
+					Desc:     "Whether to perform case-insensitive matching (default false)",
+					Required: false,
+				},
+				"files_only": {
+					Type:     schema.Boolean,
+					Desc:     "Return only matching file paths without matched lines (default false)",
+					Required: false,
+				},
+				"context_lines": {
+					Type:     schema.Integer,
+					Desc:     "Number of context lines before and after each match (0-5, default 0)",
+					Required: false,
+				},
+				"max_results": {
+					Type:     schema.Integer,
+					Desc:     "Maximum number of results to return (default 100, max 500)",
+					Required: false,
+				},
 			}),
 		}
 
-	case "file.edit_lines":
+	case "edit_file_lines":
 		return &schema.ToolInfo{
-			Name: "file.edit_lines",
+			Name: "edit_file_lines",
 			Desc: "Surgically replace a range of lines in a file (1-based index)",
 			ParamsOneOf: schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{
 				"path": {
@@ -122,10 +157,10 @@ func GetEinoToolSchema(name string) *schema.ToolInfo {
 			}),
 		}
 
-	case "file.replace":
+	case "edit_file":
 		return &schema.ToolInfo{
-			Name: "file.replace",
-			Desc: "Replace an exact string block in a file (fails if ambiguous)",
+			Name: "edit_file",
+			Desc: "Replace one or more exact string blocks in an existing file atomically (supports single old/new or batch edits[])",
 			ParamsOneOf: schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{
 				"path": {
 					Type:     schema.String,
@@ -134,21 +169,138 @@ func GetEinoToolSchema(name string) *schema.ToolInfo {
 				},
 				"old": {
 					Type:     schema.String,
-					Desc:     "The exact string block to replace",
-					Required: true,
+					Desc:     "Exact string block to replace (for single edit; omit if using edits)",
+					Required: false,
 				},
 				"new": {
 					Type:     schema.String,
-					Desc:     "The new replacement string",
-					Required: true,
+					Desc:     "Replacement string (for single edit; omit if using edits)",
+					Required: false,
+				},
+				"edits": {
+					Type:     schema.Array,
+					Desc:     "Batch list of {old, new} replacements to apply atomically to the file",
+					Required: false,
+					ElemInfo: &schema.ParameterInfo{
+						Type: schema.Object,
+						SubParams: map[string]*schema.ParameterInfo{
+							"old": {
+								Type:     schema.String,
+								Desc:     "Exact string block to replace",
+								Required: true,
+							},
+							"new": {
+								Type:     schema.String,
+								Desc:     "Replacement string",
+								Required: true,
+							},
+						},
+					},
 				},
 			}),
 		}
 
-	case "runtime.info":
+	case "get_runtime_info":
 		return &schema.ToolInfo{
-			Name: "runtime.info",
+			Name: "get_runtime_info",
 			Desc: "Retrieve system runtime details (OS type, Architecture, CPU count, Go version, Hostname, Working directory)",
+		}
+
+	case "read_file":
+		return &schema.ToolInfo{
+			Name: "read_file",
+			Desc: "Read a file's contents with optional 1-based line range and automatic truncation protection",
+			ParamsOneOf: schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{
+				"path": {
+					Type:     schema.String,
+					Desc:     "Path to the target file (relative to workspace or absolute)",
+					Required: true,
+				},
+				"start_line": {
+					Type:     schema.Integer,
+					Desc:     "Optional 1-based starting line number (inclusive)",
+					Required: false,
+				},
+				"end_line": {
+					Type:     schema.Integer,
+					Desc:     "Optional 1-based ending line number (inclusive)",
+					Required: false,
+				},
+			}),
+		}
+
+	case "write_file":
+		return &schema.ToolInfo{
+			Name: "write_file",
+			Desc: "Create a new file, overwrite an existing file (overwrite=true), or append to a file (append=true)",
+			ParamsOneOf: schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{
+				"path": {
+					Type:     schema.String,
+					Desc:     "Path to the target file (relative to workspace or absolute)",
+					Required: true,
+				},
+				"content": {
+					Type:     schema.String,
+					Desc:     "Full content to write or append",
+					Required: true,
+				},
+				"overwrite": {
+					Type:     schema.Boolean,
+					Desc:     "Whether to overwrite an existing file (default false)",
+					Required: false,
+				},
+				"append": {
+					Type:     schema.Boolean,
+					Desc:     "Whether to append content to the end of the file (cannot be combined with overwrite=true)",
+					Required: false,
+				},
+			}),
+		}
+
+	case "list_dir":
+		return &schema.ToolInfo{
+			Name: "list_dir",
+			Desc: "List files and subdirectories in a directory with depth control and noisy-directory filtering",
+			ParamsOneOf: schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{
+				"path": {
+					Type:     schema.String,
+					Desc:     "Directory path (defaults to workspace root)",
+					Required: false,
+				},
+				"max_depth": {
+					Type:     schema.Integer,
+					Desc:     "Maximum directory traversal depth (default 2, max 5)",
+					Required: false,
+				},
+			}),
+		}
+
+	case "find_files":
+		return &schema.ToolInfo{
+			Name: "find_files",
+			Desc: "Find files by name or glob pattern (e.g. '*.go', '*_test.go', 'cmd/**/*.go') in the workspace",
+			ParamsOneOf: schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{
+				"pattern": {
+					Type:     schema.String,
+					Desc:     "Filename or glob pattern to match (e.g. '*.go', '*config*')",
+					Required: true,
+				},
+				"dir": {
+					Type:     schema.String,
+					Desc:     "Search root directory (defaults to workspace root)",
+					Required: false,
+				},
+				"max_depth": {
+					Type:     schema.Integer,
+					Desc:     "Optional maximum directory depth (default 20)",
+					Required: false,
+				},
+				"include_hidden": {
+					Type:     schema.Boolean,
+					Desc:     "Whether to include hidden files and directories (default false)",
+					Required: false,
+				},
+			}),
 		}
 
 	default:

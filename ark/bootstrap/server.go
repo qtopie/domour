@@ -12,6 +12,7 @@ import (
 
 	"github.com/qtopie/domour/ark/session"
 	domourskill "github.com/qtopie/domour/ark/skill"
+	"github.com/qtopie/domour/ark/spi/capability"
 	"github.com/qtopie/domour/ark/spi/cognition"
 	infraspi "github.com/qtopie/domour/ark/spi/infra"
 	runtimespi "github.com/qtopie/domour/ark/spi/runtime"
@@ -121,6 +122,28 @@ func Run(ctx context.Context, opts ...Option) error {
 	if o.router != nil {
 		appOpts = append(appOpts, assistant.WithRouter(o.router))
 	}
+	if o.securityGate != nil {
+		domourtool.SetSecurityGate(o.securityGate)
+		appOpts = append(appOpts, assistant.WithSecurityGate(o.securityGate))
+	}
+	if o.taskManager != nil {
+		appOpts = append(appOpts, assistant.WithTaskManager(o.taskManager))
+	}
+	if o.questionAsker != nil {
+		appOpts = append(appOpts, assistant.WithQuestionAsker(o.questionAsker))
+	}
+	if o.stepHandler != nil {
+		appOpts = append(appOpts, assistant.WithStepHandler(o.stepHandler))
+	}
+	if o.scheduler != nil {
+		appOpts = append(appOpts, assistant.WithScheduler(o.scheduler))
+	}
+	if o.scheduleHandler != nil {
+		appOpts = append(appOpts, assistant.WithScheduleTriggerHandler(o.scheduleHandler))
+	}
+	if o.sandboxPolicy != nil {
+		appOpts = append(appOpts, assistant.WithSandboxPolicy(*o.sandboxPolicy))
+	}
 	if len(o.executionPolicies) > 0 {
 		appOpts = append(appOpts, assistant.WithExecutionPolicies(o.executionPolicies))
 	}
@@ -144,6 +167,24 @@ func Run(ctx context.Context, opts ...Option) error {
 	if o.securityGate != nil {
 		domourtool.SetSecurityGate(o.securityGate)
 		appOpts = append(appOpts, assistant.WithSecurityGate(o.securityGate))
+	}
+	if o.taskManager != nil {
+		appOpts = append(appOpts, assistant.WithTaskManager(o.taskManager))
+	}
+	if o.questionAsker != nil {
+		appOpts = append(appOpts, assistant.WithQuestionAsker(o.questionAsker))
+	}
+	if o.stepHandler != nil {
+		appOpts = append(appOpts, assistant.WithStepHandler(o.stepHandler))
+	}
+	if o.scheduler != nil {
+		appOpts = append(appOpts, assistant.WithScheduler(o.scheduler))
+	}
+	if o.scheduleHandler != nil {
+		appOpts = append(appOpts, assistant.WithScheduleTriggerHandler(o.scheduleHandler))
+	}
+	if o.sandboxPolicy != nil {
+		appOpts = append(appOpts, assistant.WithSandboxPolicy(*o.sandboxPolicy))
 	}
 	if o.consciousnessCfg != nil {
 		appOpts = append(appOpts, assistant.WithConsciousnessConfig(*o.consciousnessCfg))
@@ -175,6 +216,27 @@ func Run(ctx context.Context, opts ...Option) error {
 			if o.deepMemoryStore != nil {
 				svcOpts = append(svcOpts, assistant.WithServiceDeepMemoryStore(o.deepMemoryStore))
 			}
+			if o.taskManager != nil {
+				svcOpts = append(svcOpts, assistant.WithServiceTaskManager(o.taskManager))
+			}
+			if o.questionAsker != nil {
+				svcOpts = append(svcOpts, assistant.WithServiceQuestionAsker(o.questionAsker))
+			}
+			if o.stepHandler != nil {
+				svcOpts = append(svcOpts, assistant.WithServiceStepHandler(o.stepHandler))
+			}
+			if o.scheduler != nil {
+				svcOpts = append(svcOpts, assistant.WithServiceScheduler(o.scheduler))
+			}
+			if o.scheduleHandler != nil {
+				svcOpts = append(svcOpts, assistant.WithServiceScheduleTriggerHandler(o.scheduleHandler))
+			}
+			if o.sandboxPolicy != nil {
+				svcOpts = append(svcOpts, assistant.WithServiceSandboxPolicy(*o.sandboxPolicy))
+			}
+			if o.securityGate != nil {
+				svcOpts = append(svcOpts, assistant.WithServiceSecurityGate(o.securityGate))
+			}
 			svc.RebindOptions(o.store, svcOpts...)
 		}
 		// If using shared gRPC server, we only need to start background loops (HTTP, engine)
@@ -201,6 +263,12 @@ type options struct {
 	notificationSink  cognition.NotificationSink
 	approvalGate      cognition.ApprovalGate
 	securityGate      security.SecurityGate
+	taskManager       capability.TaskManager
+	questionAsker     capability.QuestionAsker
+	stepHandler       capability.StepHandler
+	scheduler         capability.Scheduler
+	scheduleHandler   capability.ScheduleTriggerHandler
+	sandboxPolicy     *capability.SandboxPolicy
 	consciousnessCfg  *brain.ConsciousnessConfig
 }
 
@@ -254,6 +322,49 @@ func WithApprovalGate(gate cognition.ApprovalGate) Option {
 func WithSecurityGate(gate security.SecurityGate) Option {
 	return func(o *options) {
 		o.securityGate = gate
+	}
+}
+
+// WithTaskManager injects a custom TaskManager (e.g. star task) for background run_command/manage_task.
+func WithTaskManager(tm capability.TaskManager) Option {
+	return func(o *options) {
+		o.taskManager = tm
+	}
+}
+
+// WithQuestionAsker injects a host QuestionAsker for ask_question.
+func WithQuestionAsker(qa capability.QuestionAsker) Option {
+	return func(o *options) {
+		o.questionAsker = qa
+	}
+}
+
+// WithStepHandler registers a callback for update_steps checklist changes.
+func WithStepHandler(fn capability.StepHandler) Option {
+	return func(o *options) {
+		o.stepHandler = fn
+	}
+}
+
+// WithScheduler injects a custom Scheduler for the schedule tool.
+func WithScheduler(sched capability.Scheduler) Option {
+	return func(o *options) {
+		o.scheduler = sched
+	}
+}
+
+// WithScheduleTriggerHandler registers a callback invoked when the default LocalScheduler fires.
+func WithScheduleTriggerHandler(fn capability.ScheduleTriggerHandler) Option {
+	return func(o *options) {
+		o.scheduleHandler = fn
+	}
+}
+
+// WithSandboxPolicy configures the built-in tool SandboxPolicy.
+func WithSandboxPolicy(policy capability.SandboxPolicy) Option {
+	return func(o *options) {
+		p := policy
+		o.sandboxPolicy = &p
 	}
 }
 
@@ -332,6 +443,28 @@ func RegisterAssistantServices(s *grpc.Server, opts ...Option) error {
 	}
 	if o.router != nil {
 		appOpts = append(appOpts, assistant.WithRouter(o.router))
+	}
+	if o.securityGate != nil {
+		domourtool.SetSecurityGate(o.securityGate)
+		appOpts = append(appOpts, assistant.WithSecurityGate(o.securityGate))
+	}
+	if o.taskManager != nil {
+		appOpts = append(appOpts, assistant.WithTaskManager(o.taskManager))
+	}
+	if o.questionAsker != nil {
+		appOpts = append(appOpts, assistant.WithQuestionAsker(o.questionAsker))
+	}
+	if o.stepHandler != nil {
+		appOpts = append(appOpts, assistant.WithStepHandler(o.stepHandler))
+	}
+	if o.scheduler != nil {
+		appOpts = append(appOpts, assistant.WithScheduler(o.scheduler))
+	}
+	if o.scheduleHandler != nil {
+		appOpts = append(appOpts, assistant.WithScheduleTriggerHandler(o.scheduleHandler))
+	}
+	if o.sandboxPolicy != nil {
+		appOpts = append(appOpts, assistant.WithSandboxPolicy(*o.sandboxPolicy))
 	}
 	app, err := assistant.NewApp(&cfg, appOpts...)
 	if err != nil {

@@ -163,8 +163,9 @@ func (e *VetoEngine) EvaluateJSON(raw []byte) ([]byte, error) {
 	return json.Marshal(decision)
 }
 
-// dangerousPatterns are shell command fragments that indicate destructive intent.
-var dangerousPatterns = []string{
+// DefaultDangerousPatterns are shell command fragments that indicate destructive intent.
+// Shared across Copilot VetoEngine and Domour SandboxPolicy as a single source of truth.
+var DefaultDangerousPatterns = []string{
 	"rm -rf /",
 	"rm -rf /*",
 	"rm -rf ~",
@@ -178,6 +179,29 @@ var dangerousPatterns = []string{
 	"chmod -R 777 /",
 	"chmod 000 /",
 	"chown -R root /",
+	"format c:",
+	"del /f /s /q c:\\",
+	"rd /s /q c:\\",
+}
+
+// MatchDangerousCommand checks whether cmd matches DefaultDangerousPatterns or extraDeny.
+func MatchDangerousCommand(cmd string, extraDeny []string) (string, bool) {
+	lower := strings.ToLower(strings.TrimSpace(cmd))
+	if lower == "" {
+		return "", false
+	}
+	for _, pattern := range DefaultDangerousPatterns {
+		if strings.Contains(lower, pattern) {
+			return fmt.Sprintf("command matches dangerous pattern %q", pattern), true
+		}
+	}
+	for _, denied := range extraDeny {
+		p := strings.ToLower(strings.TrimSpace(denied))
+		if p != "" && strings.Contains(lower, p) {
+			return fmt.Sprintf("command matches deny pattern %q", denied), true
+		}
+	}
+	return "", false
 }
 
 func (e *VetoEngine) checkDangerousCommand(toolName string, toolArgs any) (string, bool) {
@@ -188,13 +212,7 @@ func (e *VetoEngine) checkDangerousCommand(toolName string, toolArgs any) (strin
 	if cmd == "" {
 		return "", false
 	}
-	lower := strings.ToLower(cmd)
-	for _, pattern := range dangerousPatterns {
-		if strings.Contains(lower, pattern) {
-			return fmt.Sprintf("command matches dangerous pattern %q", pattern), true
-		}
-	}
-	return "", false
+	return MatchDangerousCommand(cmd, nil)
 }
 
 func (e *VetoEngine) checkDenyList(toolName string, toolArgs any) (string, bool) {

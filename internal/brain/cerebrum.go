@@ -99,7 +99,7 @@ func (c *CerebrumNode) startThinkingLoop(ctx context.Context) {
 			intent := "execute_workflow"
 			if strings.Contains(task.Prompt, "delegate_to_copilot:") {
 				// Cerebellum requested Copilot delegation. Extract the task
-				// summary and re-plan using the delegate.copilot tool.
+				// summary and re-plan using the delegate_copilot tool.
 				intent = "execute_workflow"
 				// Extract the remaining work description from the delegation request
 				taskDesc := task.Prompt
@@ -107,7 +107,7 @@ func (c *CerebrumNode) startThinkingLoop(ctx context.Context) {
 					taskDesc = strings.TrimSpace(taskDesc[idx+14:])
 				}
 				plan = []string{
-					fmt.Sprintf("delegate.copilot: %s", taskDesc),
+					fmt.Sprintf("delegate_copilot: %s", taskDesc),
 					"respond: Copilot delegation completed",
 				}
 			} else if strings.Contains(task.Prompt, "Observation:") || strings.Contains(task.Prompt, "verify_result_status") {

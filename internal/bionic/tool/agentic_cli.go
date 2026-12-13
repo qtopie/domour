@@ -103,6 +103,23 @@ var agenticCLIDefs = []agenticCLIDef{
 			return args
 		},
 	},
+	{
+		name:    "codex",
+		binary:  "codex",
+		aliases: nil,
+		desc:    "OpenAI Codex CLI: autonomous coding, patch application, debugging, and sandboxed shell execution",
+		args: func(prompt, model, workspace string) []string {
+			args := []string{"exec", "--sandbox", "workspace-write", "--skip-git-repo-check"}
+			if model != "" {
+				args = append(args, "-m", model)
+			}
+			if workspace != "" {
+				args = append(args, "-C", workspace)
+			}
+			args = append(args, prompt)
+			return args
+		},
+	},
 }
 
 // --------------------------------------------------------------------------
@@ -173,13 +190,17 @@ func buildAgenticCLISchema() *schema.ParamsOneOf {
 
 	enumDesc := strings.Join(descParts, "\n")
 
+	cliParam := &schema.ParameterInfo{
+		Type:     schema.String,
+		Desc:     enumDesc,
+		Required: true,
+	}
+	if len(names) > 0 {
+		cliParam.Enum = names
+	}
+
 	return schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{
-		"cli": {
-			Type:     schema.String,
-			Desc:     enumDesc,
-			Required: true,
-			Enum:     names,
-		},
+		"cli": cliParam,
 		"prompt": {
 			Type:     schema.String,
 			Desc:     "The task or question to delegate to the chosen AI CLI",
@@ -193,6 +214,11 @@ func buildAgenticCLISchema() *schema.ParamsOneOf {
 		"workspace": {
 			Type:     schema.String,
 			Desc:     "Optional: workspace or project directory to provide context to the CLI",
+			Required: false,
+		},
+		"timeout": {
+			Type:     schema.Number,
+			Desc:     "Optional: execution timeout in seconds",
 			Required: false,
 		},
 	})
@@ -224,10 +250,11 @@ func NewAgenticCLITool() ToolSpec {
 	)
 
 	return ToolSpec{
-		Name:        "agentic_cli",
-		Kind:        ToolKindInternal,
-		Description: desc,
-		Params:      buildAgenticCLISchema(),
+		Name:         "run_agentic_cli",
+		Kind:         ToolKindInternal,
+		Description:  desc,
+		Capabilities: []ToolCapability{ToolCapDelegate},
+		Params:       buildAgenticCLISchema(),
 		Load: func(ctx context.Context) (ToolRuntime, error) {
 			return &agenticCLIRuntime{}, nil
 		},
@@ -243,12 +270,12 @@ type agenticCLIRuntime struct{}
 func (r *agenticCLIRuntime) Invoke(ctx context.Context, command Command) (Result, error) {
 	cliName, _ := command.Input["cli"].(string)
 	if cliName == "" {
-		return Result{}, fmt.Errorf("agentic_cli: 'cli' input is required")
+		return Result{}, fmt.Errorf("run_agentic_cli: 'cli' input is required")
 	}
 
 	prompt, _ := command.Input["prompt"].(string)
 	if prompt == "" {
-		return Result{}, fmt.Errorf("agentic_cli: 'prompt' input is required")
+		return Result{}, fmt.Errorf("run_agentic_cli: 'prompt' input is required")
 	}
 
 	model, _ := command.Input["model"].(string)
@@ -263,35 +290,45 @@ func (r *agenticCLIRuntime) Invoke(ctx context.Context, command Command) (Result
 		}
 	}
 	if def == nil {
-		return Result{}, fmt.Errorf("agentic_cli: unknown CLI %q", cliName)
+		return Result{}, fmt.Errorf("run_agentic_cli: unknown CLI %q", cliName)
 	}
 
 	// Resolve the binary path (resolve again at runtime — the binary may have
 	// been installed after the tool was registered)
 	binary, err := resolveAgentBinary(*def)
 	if err != nil {
-		return Result{}, fmt.Errorf("agentic_cli: %s is not installed: %w", cliName, err)
+		return Result{}, fmt.Errorf("run_agentic_cli: %s is not installed: %w", cliName, err)
+	}
+
+	workDir := strings.TrimSpace(workspace)
+	if workDir == "" {
+		workDir = strings.TrimSpace(command.Meta["workspace"])
 	}
 
 	// Build arguments using the CLI's own argument builder
-	args := def.args(prompt, model, workspace)
+	args := def.args(prompt, model, workDir)
 
-	cmd := exec.CommandContext(ctx, binary, args...)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		return Result{}, fmt.Errorf("agentic_cli(%s): %w: %s", cliName, err, strings.TrimSpace(string(output)))
+	rt := cliToolRuntime{
+		builder: func(context.Context, Command) (CLIInvocation, error) {
+			return CLIInvocation{
+				Command: binary,
+				Args:    args,
+				Dir:     workDir,
+			}, nil
+		},
 	}
 
-	return Result{
-		CommandID:   firstNonEmpty(strings.TrimSpace(command.ID), command.Action),
-		Observation: string(output),
-		Done:        true,
-		Meta: map[string]string{
-			"agent":          cliName,
-			"agentic_cli":    cliName,
-			"agentic_binary": binary,
-		},
-	}, nil
+	res, err := rt.Invoke(ctx, command)
+	if err != nil {
+		return Result{}, fmt.Errorf("run_agentic_cli(%s): %w", cliName, err)
+	}
+	if res.Meta == nil {
+		res.Meta = make(map[string]string, 3)
+	}
+	res.Meta["agent"] = cliName
+	res.Meta["agentic_cli"] = cliName
+	res.Meta["agentic_binary"] = binary
+	return res, nil
 }
 
 func (r *agenticCLIRuntime) Close(ctx context.Context) error {

@@ -397,23 +397,59 @@ func (o *LocalOrchestrator) runPlannerLoop(ctx context.Context, workflowID strin
 
 		updatedMessages := make([]*schema.Message, len(input.Messages))
 		copy(updatedMessages, input.Messages)
+		planBlock := "[Execution Plan]\n" + planText
+		if o.executor != nil && o.executor.ToolManager() != nil {
+			if parsedSteps := parseNumberedPlanSteps(planText); len(parsedSteps) > 0 {
+				o.executor.ToolManager().SetSteps(input.SessionID, parsedSteps)
+				planBlock += "\nUpdate progress using update_steps as you complete each step."
+			}
+		}
 		injected := false
 		for i, msg := range updatedMessages {
 			if msg.Role == schema.System {
-				updatedMessages[i] = schema.SystemMessage(msg.Content + "\n\n[Execution Plan]\n" + planText)
+				updatedMessages[i] = schema.SystemMessage(msg.Content + "\n\n" + planBlock)
 				injected = true
 				break
 			}
 		}
 		if !injected {
 			updatedMessages = append([]*schema.Message{
-				schema.SystemMessage("[Execution Plan]\n" + planText),
+				schema.SystemMessage(planBlock),
 			}, updatedMessages...)
 		}
 		input.Messages = updatedMessages
 	}
 
 	return o.runReActLoop(ctx, workflowID, input, tracker)
+}
+
+func parseNumberedPlanSteps(planText string) []tool.PlanStep {
+	var steps []tool.PlanStep
+	for _, rawLine := range strings.Split(planText, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" {
+			continue
+		}
+		i := 0
+		for i < len(line) && line[i] >= '0' && line[i] <= '9' {
+			i++
+		}
+		if i == 0 || i >= len(line) || (line[i] != '.' && line[i] != ')') {
+			continue
+		}
+		title := strings.TrimSpace(line[i+1:])
+		if title == "" {
+			continue
+		}
+		steps = append(steps, tool.PlanStep{
+			Title:  title,
+			Status: tool.PlanStepPending,
+		})
+		if len(steps) >= 12 {
+			break
+		}
+	}
+	return steps
 }
 
 // runReActLoop executes the standard Reasoning + Acting (ReAct) tool-calling loop.
@@ -459,10 +495,15 @@ func (o *LocalOrchestrator) runReActLoop(ctx context.Context, workflowID string,
 
 	messages := input.Messages
 
+	profile := tool.ToolFilterProfile{
+		Mode:       input.Stage,
+		Role:       input.Meta["role"],
+		TargetCore: input.Meta["target_core"],
+	}
 	var tools []tool.ToolInfo
 	if o.executor != nil {
 		if toolMgr := o.executor.ToolManager(); toolMgr != nil {
-			tools = toolMgr.ListActiveTools(ctx)
+			tools = toolMgr.ListActiveToolsForProfile(ctx, profile)
 		} else {
 			tools, _ = o.executor.ListTools(ctx)
 		}
@@ -501,7 +542,7 @@ func (o *LocalOrchestrator) runReActLoop(ctx context.Context, workflowID string,
 					}
 					toolMgr.ClearActiveSkillPromptForContext(ctx)
 					// Re-bind tools now that the newly activated skill's tools are unlocked.
-					tools = toolMgr.ListActiveTools(ctx)
+					tools = toolMgr.ListActiveToolsForProfile(ctx, profile)
 					bindActiveTools(tools)
 				}
 			}
@@ -598,6 +639,9 @@ func (o *LocalOrchestrator) runReActLoop(ctx context.Context, workflowID string,
 		}
 
 		messages = append(messages, respMsg)
+
+		haltEarly := false
+		haltContent := ""
 
 		for _, tc := range respMsg.ToolCalls {
 			originalName := tc.Function.Name
@@ -736,6 +780,25 @@ func (o *LocalOrchestrator) runReActLoop(ctx context.Context, workflowID string,
 					consecutiveToolErrors = 0
 					sameToolTimeouts[originalName] = 0
 					observation = res.Observation
+					if originalName == "update_steps" {
+						_ = yield(shared.MotorStreamEvent{
+							Stage:   "plan",
+							Type:    1, // CHUNK_THINKING
+							Content: BoundToolObservation(observation, MaxToolObservationRunes),
+							Thinking: &shared.ThinkingDetail{
+								Engine: "tool",
+								Stage:  "steps",
+							},
+							Meta: map[string]string{
+								"tool":       "update_steps",
+								"session_id": input.SessionID,
+							},
+						})
+					}
+					if res.Meta["needs_user_input"] == "true" || res.Meta["deferred"] == "true" {
+						haltEarly = true
+						haltContent = BoundToolObservation(observation, MaxToolObservationRunes)
+					}
 				}
 			}
 			duration := time.Since(startTime).Milliseconds()
@@ -765,6 +828,17 @@ func (o *LocalOrchestrator) runReActLoop(ctx context.Context, workflowID string,
 				ToolCallID: tc.ID,
 			}
 			messages = append(messages, toolMsg)
+		}
+		if haltEarly {
+			if input.StreamFinal && haltContent != "" {
+				_ = yield(shared.MotorStreamEvent{
+					Stage:   input.Stage,
+					Type:    0,
+					Content: haltContent,
+					Meta:    map[string]string{"provider": brainClient.Provider(), "model": brainClient.Model()},
+				})
+			}
+			return &schema.Message{Role: schema.Assistant, Content: haltContent}, nil
 		}
 		if breakerTriggered {
 			orchLog.Warn("runReActLoop: circuit breaker triggered, proceeding to synthesis",

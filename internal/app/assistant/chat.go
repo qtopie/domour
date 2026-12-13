@@ -176,6 +176,13 @@ func (s *AssistantService) Chat(ctx context.Context, req shared.MotorChatRequest
 			reasoningMode = "react"
 		}
 
+		wfMeta := map[string]string{
+			"target_core": string(routeDec.TargetCore),
+		}
+		if role := strings.TrimSpace(routeDec.Meta["role"]); role != "" {
+			wfMeta["role"] = role
+		}
+
 		input := engine.AgentWorkflowInput{
 			SessionID:   sessionID,
 			Workspace:   effectiveWorkspace,
@@ -185,6 +192,7 @@ func (s *AssistantService) Chat(ctx context.Context, req shared.MotorChatRequest
 			StreamFinal: true,
 			Stage:       "reply",
 			Reasoning:   reasoningMode,
+			Meta:        wfMeta,
 		}
 
 		_, err = s.orchestrator.StartWorkflow(ctx, workflowID, input)

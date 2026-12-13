@@ -109,6 +109,7 @@ func (m *SessionManager) Run(ctx context.Context, cfg SessionConfig) (*Session, 
 
 	args := buildArgs(cfg)
 	cmd := exec.CommandContext(ctx, binary, args...)
+	configureCopilotProcessGroup(cmd)
 	cmd.Env = buildEnv(cfg)
 
 	if cfg.WorkDir != "" {

@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/cloudwego/eino/schema"
+	"github.com/qtopie/domour/ark/spi/security"
 	publictool "github.com/qtopie/domour/ark/tool"
 	"github.com/qtopie/domour/internal/bionic/skillmgr"
 )
@@ -33,13 +35,31 @@ const (
 	defaultCleanupPeriod = 30 * time.Second
 )
 
+type ToolCapability string
+
+const (
+	ToolCapReadOnly ToolCapability = "read_only"
+	ToolCapWrite    ToolCapability = "write"
+	ToolCapExec     ToolCapability = "exec"
+	ToolCapPlanning ToolCapability = "planning"
+	ToolCapDelegate ToolCapability = "delegate"
+	ToolCapSchedule ToolCapability = "schedule"
+)
+
+type ToolFilterProfile struct {
+	Mode       string
+	Role       string
+	TargetCore string
+}
+
 type ToolInfo struct {
-	Name        string              `json:"name"`
-	Kind        ToolKind            `json:"kind"`
-	Description string              `json:"description,omitempty"`
-	Loaded      bool                `json:"loaded"`
-	Meta        map[string]string   `json:"meta,omitempty"`
-	Params      *schema.ParamsOneOf `json:"-"`
+	Name         string              `json:"name"`
+	Kind         ToolKind            `json:"kind"`
+	Description  string              `json:"description,omitempty"`
+	Loaded       bool                `json:"loaded"`
+	Meta         map[string]string   `json:"meta,omitempty"`
+	Capabilities []ToolCapability    `json:"capabilities,omitempty"`
+	Params       *schema.ParamsOneOf `json:"-"`
 }
 
 type ToolRuntime interface {
@@ -50,13 +70,14 @@ type ToolRuntime interface {
 type ToolLoader func(ctx context.Context) (ToolRuntime, error)
 
 type ToolSpec struct {
-	Name        string
-	Kind        ToolKind
-	Description string
-	IdleTTL     time.Duration
-	Meta        map[string]string
-	Params      *schema.ParamsOneOf
-	Load        ToolLoader
+	Name         string
+	Kind         ToolKind
+	Description  string
+	IdleTTL      time.Duration
+	Meta         map[string]string
+	Capabilities []ToolCapability
+	Params       *schema.ParamsOneOf
+	Load         ToolLoader
 }
 
 type toolState struct {
@@ -73,11 +94,27 @@ type Manager struct {
 	mu              sync.Mutex
 	tools           map[string]*toolState
 	SkillMgr        *skillmgr.SkillManager
+	taskMgr         TaskManager
+	scheduler       Scheduler
+	scheduleHandler ScheduleTriggerHandler
+	stepHandler     StepHandler
+	sessionSteps    map[string][]PlanStep
+	questionAsker   QuestionAsker
+	sandboxPolicy   SandboxPolicy
+	securityGate    security.SecurityGate
 	cleanupInterval time.Duration
 	cancel          context.CancelFunc
 }
 
 type ManagerOption func(*Manager)
+
+// WithTaskManager injects a custom TaskManager (e.g. cosmos-star's star task)
+// to replace the default in-process LocalTaskManager.
+func WithTaskManager(tm TaskManager) ManagerOption {
+	return func(m *Manager) {
+		m.taskMgr = tm
+	}
+}
 
 func WithCleanupInterval(interval time.Duration) ManagerOption {
 	return func(m *Manager) {
@@ -89,10 +126,17 @@ func NewManager(opts ...ManagerOption) *Manager {
 	manager := &Manager{
 		tools:           make(map[string]*toolState),
 		SkillMgr:        skillmgr.NewSkillManager(),
+		sandboxPolicy:   DefaultSandboxPolicy(),
 		cleanupInterval: defaultCleanupPeriod,
 	}
 	for _, opt := range opts {
 		opt(manager)
+	}
+	if manager.taskMgr == nil {
+		manager.taskMgr = NewLocalTaskManager()
+	}
+	if manager.scheduler == nil {
+		manager.scheduler = NewLocalScheduler(manager.scheduleHandler)
 	}
 
 	if manager.cleanupInterval > 0 {
@@ -103,9 +147,34 @@ func NewManager(opts ...ManagerOption) *Manager {
 	return manager
 }
 
+// TaskManager returns the active TaskManager used for background tasks.
+func (m *Manager) TaskManager() TaskManager {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.taskMgr
+}
+
+// SetTaskManager replaces the active TaskManager at runtime (e.g. from host).
+func (m *Manager) SetTaskManager(tm TaskManager) {
+	if tm == nil {
+		return
+	}
+	m.mu.Lock()
+	old := m.taskMgr
+	m.taskMgr = tm
+	m.mu.Unlock()
+	if old != nil && old != tm {
+		_ = old.Close()
+	}
+}
+
 func NewDefaultManager() (*Manager, error) {
 	manager := NewManager()
-	if err := manager.Register(NewShellTool("shell.exec", "Execute a local shell command through the motor-managed CLI runtime")); err != nil {
+	if err := manager.Register(manager.NewRunCommandTool()); err != nil {
+		manager.Close()
+		return nil, err
+	}
+	if err := manager.Register(manager.NewManageTaskTool()); err != nil {
 		manager.Close()
 		return nil, err
 	}
@@ -113,11 +182,27 @@ func NewDefaultManager() (*Manager, error) {
 		manager.Close()
 		return nil, err
 	}
+	if err := manager.Register(NewReadFileTool()); err != nil {
+		manager.Close()
+		return nil, err
+	}
+	if err := manager.Register(NewWriteFileTool()); err != nil {
+		manager.Close()
+		return nil, err
+	}
+	if err := manager.Register(NewListDirTool()); err != nil {
+		manager.Close()
+		return nil, err
+	}
+	if err := manager.Register(NewFindFilesTool()); err != nil {
+		manager.Close()
+		return nil, err
+	}
 	if err := manager.Register(NewFileEditLinesTool()); err != nil {
 		manager.Close()
 		return nil, err
 	}
-	if err := manager.Register(NewFileReplaceTool()); err != nil {
+	if err := manager.Register(NewEditFileTool()); err != nil {
 		manager.Close()
 		return nil, err
 	}
@@ -134,6 +219,18 @@ func NewDefaultManager() (*Manager, error) {
 		return nil, err
 	}
 	if err := manager.Register(manager.NewActivateSkillTool()); err != nil {
+		manager.Close()
+		return nil, err
+	}
+	if err := manager.Register(manager.NewUpdateStepsTool()); err != nil {
+		manager.Close()
+		return nil, err
+	}
+	if err := manager.Register(manager.NewAskQuestionTool()); err != nil {
+		manager.Close()
+		return nil, err
+	}
+	if err := manager.Register(manager.NewScheduleTool()); err != nil {
 		manager.Close()
 		return nil, err
 	}
@@ -181,6 +278,10 @@ func (m *Manager) SyncPublicTools() {
 				return Result{
 					Observation: fmt.Sprintf("操作已提交异步审批（TaskID: %s），等待人工批准后执行。", res.TaskID),
 					Done:        true,
+					Meta: map[string]string{
+						"deferred": "true",
+						"task_id":  res.TaskID,
+					},
 				}, nil
 			case publictool.GateNeedsCalibration:
 				predSummary := "未知等级"
@@ -263,13 +364,18 @@ func (m *Manager) List() []ToolInfo {
 
 	tools := make([]ToolInfo, 0, len(m.tools))
 	for _, state := range m.tools {
+		var caps []ToolCapability
+		if len(state.spec.Capabilities) > 0 {
+			caps = append([]ToolCapability(nil), state.spec.Capabilities...)
+		}
 		tools = append(tools, ToolInfo{
-			Name:        state.spec.Name,
-			Kind:        state.spec.Kind,
-			Description: state.spec.Description,
-			Loaded:      state.runtime != nil,
-			Meta:        cloneMeta(state.spec.Meta),
-			Params:      state.spec.Params,
+			Name:         state.spec.Name,
+			Kind:         state.spec.Kind,
+			Description:  state.spec.Description,
+			Loaded:       state.runtime != nil,
+			Meta:         cloneMeta(state.spec.Meta),
+			Capabilities: caps,
+			Params:       state.spec.Params,
 		})
 	}
 	return tools
@@ -289,9 +395,44 @@ func (m *Manager) ListActiveTools(ctx context.Context) []ToolInfo {
 	}
 	filtered := make([]ToolInfo, 0, len(all))
 	for _, ti := range all {
-		if !claimed[ti.Name] || unlocked[ti.Name] {
+		if len(ti.Capabilities) > 0 || !claimed[ti.Name] || unlocked[ti.Name] {
 			filtered = append(filtered, ti)
 		}
+	}
+	return filtered
+}
+
+func hasAnyCapability(caps []ToolCapability, targets ...ToolCapability) bool {
+	for _, c := range caps {
+		for _, t := range targets {
+			if c == t {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ListActiveToolsForProfile filters active tools based on execution mode, role, and Router target core.
+func (m *Manager) ListActiveToolsForProfile(ctx context.Context, profile ToolFilterProfile) []ToolInfo {
+	active := m.ListActiveTools(ctx)
+	isReviewer := strings.EqualFold(strings.TrimSpace(profile.Role), "reviewer")
+	mode := strings.ToLower(strings.TrimSpace(profile.Mode))
+	isSecondaryChat := (mode == "reply" || mode == "chat") && strings.EqualFold(strings.TrimSpace(profile.TargetCore), "secondary")
+
+	if !isReviewer && !isSecondaryChat {
+		return active
+	}
+
+	filtered := make([]ToolInfo, 0, len(active))
+	for _, ti := range active {
+		if isReviewer && hasAnyCapability(ti.Capabilities, ToolCapWrite, ToolCapExec, ToolCapDelegate, ToolCapSchedule) {
+			continue
+		}
+		if isSecondaryChat && hasAnyCapability(ti.Capabilities, ToolCapDelegate, ToolCapSchedule) {
+			continue
+		}
+		filtered = append(filtered, ti)
 	}
 	return filtered
 }
@@ -307,6 +448,24 @@ func (m *Manager) Execute(ctx context.Context, command Command) (Result, error) 
 		return Result{}, err
 	}
 	defer m.release(state)
+
+	if !state.isPublic {
+		if err := m.enforceSandbox(command); err != nil {
+			return Result{}, err
+		}
+		early, auditFn, authErr := m.authorizeBuiltinWithGate(ctx, state, command)
+		if authErr != nil {
+			return Result{}, authErr
+		}
+		if early != nil {
+			return *early, nil
+		}
+		if auditFn != nil {
+			defer func() {
+				auditFn(err)
+			}()
+		}
+	}
 
 	result, err := runtime.Invoke(ctx, command)
 	if err != nil {
@@ -362,11 +521,23 @@ func (m *Manager) Close() error {
 			state.lastUsed = time.Time{}
 		}
 	}
+	taskMgr := m.taskMgr
+	scheduler := m.scheduler
 	m.mu.Unlock()
 
 	var firstErr error
 	for _, runtime := range runtimes {
 		if err := runtime.Close(context.Background()); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	if taskMgr != nil {
+		if err := taskMgr.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	if scheduler != nil {
+		if err := scheduler.Close(); err != nil && firstErr == nil {
 			firstErr = err
 		}
 	}
@@ -555,33 +726,50 @@ func NewCLITool(name, description string, builder CLIInvocationBuilder) ToolSpec
 	}
 }
 
+func buildShellInvocation(name string, command Command) (CLIInvocation, error) {
+	raw, _ := command.Input["command"].(string)
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return CLIInvocation{}, fmt.Errorf("%s requires input.command", name)
+	}
+
+	dir, _ := command.Input["dir"].(string)
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		dir = strings.TrimSpace(command.Meta["workspace"])
+	}
+	stdin, _ := command.Input["stdin"].(string)
+
+	if runtime.GOOS == "windows" {
+		return CLIInvocation{
+			Command: resolveWindowsShell(),
+			Args:    []string{"/C", raw},
+			Dir:     dir,
+			Stdin:   stdin,
+		}, nil
+	}
+	return CLIInvocation{
+		Command: "sh",
+		Args:    []string{"-lc", raw},
+		Dir:     dir,
+		Stdin:   stdin,
+	}, nil
+}
+
 func NewShellTool(name, description string) ToolSpec {
 	return NewCLITool(name, description, func(ctx context.Context, command Command) (CLIInvocation, error) {
-		raw, _ := command.Input["command"].(string)
-		raw = strings.TrimSpace(raw)
-		if raw == "" {
-			return CLIInvocation{}, fmt.Errorf("%s requires input.command", name)
-		}
-
-		dir, _ := command.Input["dir"].(string)
-		dir = strings.TrimSpace(dir)
-		if dir == "" {
-			dir = strings.TrimSpace(command.Meta["workspace"])
-		}
-
-		if runtime.GOOS == "windows" {
-			return CLIInvocation{
-				Command: "cmd",
-				Args:    []string{"/C", raw},
-				Dir:     dir,
-			}, nil
-		}
-		return CLIInvocation{
-			Command: "sh",
-			Args:    []string{"-lc", raw},
-			Dir:     dir,
-		}, nil
+		return buildShellInvocation(name, command)
 	})
+}
+
+func resolveWindowsShell() string {
+	if comspec := strings.TrimSpace(os.Getenv("COMSPEC")); comspec != "" {
+		return comspec
+	}
+	if sysRoot := strings.TrimSpace(os.Getenv("SystemRoot")); sysRoot != "" {
+		return filepath.Join(sysRoot, "System32", "cmd.exe")
+	}
+	return "cmd.exe"
 }
 
 type cliWatchdogKey struct{}

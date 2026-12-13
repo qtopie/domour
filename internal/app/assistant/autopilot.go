@@ -122,6 +122,13 @@ func (s *AssistantService) Autopilot(ctx context.Context, req shared.MotorAutopi
 		autopilotReasoning = "planner"
 	}
 
+	wfMeta := map[string]string{
+		"target_core": string(routeDec.TargetCore),
+	}
+	if role := strings.TrimSpace(routeDec.Meta["role"]); role != "" {
+		wfMeta["role"] = role
+	}
+
 	input := engine.AgentWorkflowInput{
 		SessionID:   sessionID,
 		Workspace:   effectiveWorkspace,
@@ -131,6 +138,7 @@ func (s *AssistantService) Autopilot(ctx context.Context, req shared.MotorAutopi
 		StreamFinal: false,
 		Stage:       "autopilot",
 		Reasoning:   autopilotReasoning,
+		Meta:        wfMeta,
 	}
 
 	_, err = s.orchestrator.StartWorkflow(ctx, workflowID, input)

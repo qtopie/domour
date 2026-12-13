@@ -31,19 +31,19 @@ func (m *mockAssistantDiencephalonClient) Generate(ctx context.Context, messages
 		}
 		var foundGrep bool
 		for _, t := range m.boundTools {
-			if t.Name == "search_grep" {
+			if t.Name == "grep_search" {
 				foundGrep = true
 			}
 		}
 		if !foundGrep {
-			m.t.Errorf("expected search_grep in bound tools")
+			m.t.Errorf("expected grep_search in bound tools")
 		}
 
-		// Propose search_grep tool call
+		// Propose grep_search tool call
 		toolCall := schema.ToolCall{
 			ID: "tc-grep-pattern",
 			Function: schema.FunctionCall{
-				Name:      "search_grep",
+				Name:      "grep_search",
 				Arguments: `{"pattern": "func main", "dir": "/src"}`,
 			},
 		}
@@ -126,7 +126,7 @@ func TestAssistantServiceToolCallingLoop(t *testing.T) {
 	manager := tool.NewManager()
 	defer manager.Close()
 
-	grepTool := tool.NewInternalTool("search.grep", "grep search in workspace", func(ctx context.Context, cmd tool.Command) (tool.Result, error) {
+	grepTool := tool.NewInternalTool("grep_search", "grep search in workspace", func(ctx context.Context, cmd tool.Command) (tool.Result, error) {
 		pattern, _ := cmd.Input["pattern"].(string)
 		dir, _ := cmd.Input["dir"].(string)
 		return tool.Result{
@@ -165,7 +165,7 @@ func TestAssistantServiceToolCallingLoop(t *testing.T) {
 	var foundMotorCall bool
 	var replyBuilder strings.Builder
 	for _, ev := range events {
-		if ev.Stage == "motor" && strings.Contains(ev.Content, "Calling tool \"search.grep\"") {
+		if ev.Stage == "motor" && strings.Contains(ev.Content, "Calling tool \"grep_search\"") {
 			foundMotorCall = true
 		}
 		if ev.Stage == "reply" {

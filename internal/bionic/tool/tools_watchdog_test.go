@@ -1,3 +1,5 @@
+//go:build !windows
+
 package tool
 
 import (
@@ -90,4 +92,39 @@ func TestCLITool_IdleProgressResetAndGroupKill(t *testing.T) {
 	}
 	_ = syscall.Kill(grandPID, syscall.SIGKILL)
 	t.Fatalf("grandchild pid %d survived process group kill", grandPID)
+}
+
+func TestAgenticCLI_ReusesWatchdog(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX process-group test")
+	}
+
+	tmpDir := t.TempDir()
+	fakeBin := filepath.Join(tmpDir, "fake-cli.sh")
+	script := "#!/bin/sh\necho cli-start\nsleep 10\n"
+	if err := os.WriteFile(fakeBin, []byte(script), 0755); err != nil {
+		t.Fatalf("write fake cli: %v", err)
+	}
+
+	rt := cliToolRuntime{
+		builder: func(context.Context, Command) (CLIInvocation, error) {
+			return CLIInvocation{
+				Command: fakeBin,
+				Dir:     tmpDir,
+			}, nil
+		},
+	}
+
+	ctx := WithCLIWatchdogTimeouts(context.Background(), 150*time.Millisecond, 2*time.Second)
+	_, err := rt.Invoke(ctx, Command{
+		ID:     "agentic-stall",
+		Action: "run_agentic_cli",
+	})
+	var wErr *WatchdogTimeoutError
+	if !errors.As(err, &wErr) {
+		t.Fatalf("expected WatchdogTimeoutError, got %T: %v", err, err)
+	}
+	if !strings.Contains(wErr.PartialOutput, "cli-start") {
+		t.Fatalf("expected partial output to contain 'cli-start', got %q", wErr.PartialOutput)
+	}
 }

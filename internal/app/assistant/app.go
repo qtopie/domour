@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/qtopie/domour/ark/session"
+	"github.com/qtopie/domour/ark/spi/capability"
 	"github.com/qtopie/domour/ark/spi/cognition"
 	runtimespi "github.com/qtopie/domour/ark/spi/runtime"
 	"github.com/qtopie/domour/ark/spi/security"
@@ -43,6 +44,12 @@ type App struct {
 	notificationSink  cognition.NotificationSink
 	approvalGate      cognition.ApprovalGate
 	securityGate      security.SecurityGate
+	taskManager       capability.TaskManager
+	questionAsker     capability.QuestionAsker
+	stepHandler       capability.StepHandler
+	scheduler         capability.Scheduler
+	scheduleHandler   capability.ScheduleTriggerHandler
+	sandboxPolicy     *capability.SandboxPolicy
 	consciousnessCfg  *brain.ConsciousnessConfig
 	sleepCfg          *brain.SleepConfig
 	consciousness     *brain.ConsciousnessDaemon
@@ -128,6 +135,43 @@ func WithApprovalGate(gate cognition.ApprovalGate) AppOption {
 func WithSecurityGate(gate security.SecurityGate) AppOption {
 	return func(a *App) {
 		a.securityGate = gate
+	}
+}
+
+func WithTaskManager(tm capability.TaskManager) AppOption {
+	return func(a *App) {
+		a.taskManager = tm
+	}
+}
+
+func WithQuestionAsker(qa capability.QuestionAsker) AppOption {
+	return func(a *App) {
+		a.questionAsker = qa
+	}
+}
+
+func WithStepHandler(fn capability.StepHandler) AppOption {
+	return func(a *App) {
+		a.stepHandler = fn
+	}
+}
+
+func WithScheduler(sched capability.Scheduler) AppOption {
+	return func(a *App) {
+		a.scheduler = sched
+	}
+}
+
+func WithScheduleTriggerHandler(fn capability.ScheduleTriggerHandler) AppOption {
+	return func(a *App) {
+		a.scheduleHandler = fn
+	}
+}
+
+func WithSandboxPolicy(policy capability.SandboxPolicy) AppOption {
+	return func(a *App) {
+		p := policy
+		a.sandboxPolicy = &p
 	}
 }
 
@@ -253,6 +297,27 @@ func (a *App) NewService() (*AssistantService, error) {
 	}
 	if a.sleepConsolidator != nil {
 		svcOpts = append(svcOpts, WithServiceSleepConsolidator(a.sleepConsolidator))
+	}
+	if a.taskManager != nil {
+		svcOpts = append(svcOpts, WithServiceTaskManager(a.taskManager))
+	}
+	if a.questionAsker != nil {
+		svcOpts = append(svcOpts, WithServiceQuestionAsker(a.questionAsker))
+	}
+	if a.stepHandler != nil {
+		svcOpts = append(svcOpts, WithServiceStepHandler(a.stepHandler))
+	}
+	if a.scheduler != nil {
+		svcOpts = append(svcOpts, WithServiceScheduler(a.scheduler))
+	}
+	if a.scheduleHandler != nil {
+		svcOpts = append(svcOpts, WithServiceScheduleTriggerHandler(a.scheduleHandler))
+	}
+	if a.sandboxPolicy != nil {
+		svcOpts = append(svcOpts, WithServiceSandboxPolicy(*a.sandboxPolicy))
+	}
+	if a.securityGate != nil {
+		svcOpts = append(svcOpts, WithServiceSecurityGate(a.securityGate))
 	}
 	svc := NewAssistantService(eng, a.store, svcOpts...)
 	if a.consciousness != nil {

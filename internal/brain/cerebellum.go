@@ -292,13 +292,13 @@ func (c *CerebellumNode) startOrchestrationLoop(ctx context.Context) {
 					continue
 				}
 
-				// If the step is a Copilot delegation task, execute via delegate.copilot tool
-				if strings.HasPrefix(step, "delegate.copilot:") {
-					taskDesc := strings.TrimSpace(strings.TrimPrefix(step, "delegate.copilot:"))
+				// If the step is a Copilot delegation task, execute via delegate_copilot tool
+				if strings.HasPrefix(step, "delegate_copilot:") {
+					taskDesc := strings.TrimSpace(strings.TrimPrefix(step, "delegate_copilot:"))
 					log.Printf("[Cerebellum] Delegating to Copilot CLI: %s", taskDesc)
 					cliCmd := tool.Command{
 						ID:     fmt.Sprintf("%s-copilot-%d", cognitive.GoalID, i),
-						Action: "delegate.copilot",
+						Action: "delegate_copilot",
 						Input:  map[string]interface{}{"task": taskDesc, "allow_all_tools": true},
 					}
 					if c.SignalCallback != nil {
@@ -393,7 +393,7 @@ func (c *CerebellumNode) startOrchestrationLoop(ctx context.Context) {
 						"Completed %d/%d steps. "+
 						"Completed work: %v. "+
 						"Remaining work: %v. "+
-						"Please re-plan using the agentic_cli(cli=copilot) or delegate.copilot tool "+
+						"Please re-plan using the run_agentic_cli(cli=copilot) or delegate_copilot tool "+
 						"to complete the remaining steps efficiently.",
 					maxToolCallsPerPage, delegateAtStep, len(cognitive.Plan), completed, remaining)
 				log.Printf("[Cerebellum] Sending delegation request: %s", summary)

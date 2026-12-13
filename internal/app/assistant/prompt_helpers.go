@@ -112,10 +112,16 @@ func AppendSkillPrompts(ctx context.Context, toolMgr *tool.Manager, prompt, mess
 
 func BuildChatSystemPrompt(ctx context.Context, toolMgr *tool.Manager, message string, interception *shared.ChatInterception, systemPromptOverride ...string) string {
 	prompt := "You are Domour Chat. Reply clearly and directly to the user. Use the provided workspace context when useful."
+	hasOverride := len(systemPromptOverride) > 0 && strings.TrimSpace(systemPromptOverride[0]) != ""
 	// systemPromptOverride (from ChatRequest.SystemPromptOverride) replaces the
 	// default persona while still preserving interception notes, extras, and skill detection.
-	if len(systemPromptOverride) > 0 && strings.TrimSpace(systemPromptOverride[0]) != "" {
+	if hasOverride {
 		prompt = systemPromptOverride[0]
+	} else {
+		prompt += "\n\n[Tool Guidelines]\n" +
+			"- Prefer read_file, edit_file, write_file, list_dir, find_files, and grep_search over run_command for file inspection, editing, and search.\n" +
+			"- Use run_command(background=true) with manage_task for long-running processes or interactive commands.\n" +
+			"- Use update_steps to track multi-step work and ask_question when requirements need structured clarification."
 	}
 
 	prompt += bioniccontext.BuildInterceptionSystemNote(interception)

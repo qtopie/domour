@@ -2,6 +2,7 @@ package tool
 
 import (
 	"context"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync/atomic"
@@ -44,7 +45,7 @@ func TestManagerExecutesCLITool(t *testing.T) {
 	manager := NewManager(WithCleanupInterval(0))
 	defer manager.Close()
 
-	if err := manager.Register(NewShellTool("shell.exec", "shell")); err != nil {
+	if err := manager.Register(NewShellTool("run_command", "shell")); err != nil {
 		t.Fatalf("register shell tool: %v", err)
 	}
 
@@ -54,7 +55,7 @@ func TestManagerExecutesCLITool(t *testing.T) {
 	}
 
 	result, err := manager.Execute(context.Background(), Command{
-		Action: "shell.exec",
+		Action: "run_command",
 		Input: map[string]interface{}{
 			"command": command,
 		},
@@ -157,14 +158,14 @@ func TestManagerExecutesRuntimeInfoTool(t *testing.T) {
 	defer manager.Close()
 
 	result, err := manager.Execute(context.Background(), Command{
-		Action: "runtime.info",
+		Action: "get_runtime_info",
 	})
 	if err != nil {
-		t.Fatalf("failed to execute runtime.info tool: %v", err)
+		t.Fatalf("failed to execute get_runtime_info tool: %v", err)
 	}
 
 	if result.Observation == "" {
-		t.Fatalf("expected non-empty observation from runtime.info")
+		t.Fatalf("expected non-empty observation from get_runtime_info")
 	}
 
 	if !strings.Contains(result.Observation, "go_version") {
@@ -326,5 +327,243 @@ func TestSyncPublicTools_UnregisterReconciliation(t *testing.T) {
 		if ti.Name == toolName {
 			t.Fatalf("expected unregistered public tool %s to be pruned from manager.List()", toolName)
 		}
+	}
+}
+
+func TestNewDefaultManager_CanonicalToolNames(t *testing.T) {
+	manager, err := NewDefaultManager()
+	if err != nil {
+		t.Fatalf("NewDefaultManager failed: %v", err)
+	}
+	defer manager.Close()
+
+	expected := []string{
+		"run_command",
+		"manage_task",
+		"grep_search",
+		"read_file",
+		"write_file",
+		"list_dir",
+		"find_files",
+		"edit_file_lines",
+		"edit_file",
+		"get_runtime_info",
+		"delegate_copilot",
+		"run_agentic_cli",
+		"activate_skill",
+		"update_steps",
+		"ask_question",
+		"schedule",
+	}
+	legacy := []string{
+		"shell.exec",
+		"search.grep",
+		"file.edit_lines",
+		"file.replace",
+		"runtime.info",
+		"delegate.copilot",
+		"agentic_cli",
+	}
+
+	nameRe := regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+	listed := manager.List()
+	found := make(map[string]ToolInfo, len(listed))
+	for _, ti := range listed {
+		found[ti.Name] = ti
+	}
+
+	for _, name := range expected {
+		ti, ok := found[name]
+		if !ok {
+			t.Fatalf("expected canonical builtin tool %q to be registered", name)
+		}
+		if !nameRe.MatchString(ti.Name) {
+			t.Fatalf("canonical tool %q does not match ^[a-z][a-z0-9_]*$", ti.Name)
+		}
+		if got := SanitizeToolName(ti.Name); got != ti.Name {
+			t.Fatalf("SanitizeToolName(%q) = %q, want unchanged", ti.Name, got)
+		}
+	}
+
+	for _, oldName := range legacy {
+		if _, ok := found[oldName]; ok {
+			t.Fatalf("legacy tool name %q should not be registered", oldName)
+		}
+		if _, err := manager.Execute(context.Background(), Command{Action: oldName}); err == nil {
+			t.Fatalf("expected error executing removed legacy tool %q", oldName)
+		}
+	}
+}
+
+func TestRunCommand_SchemaAndStdin(t *testing.T) {
+	info := GetEinoToolSchema("run_command")
+	if info == nil || info.ParamsOneOf == nil {
+		t.Fatal("expected run_command schema to be defined")
+	}
+	js, err := info.ParamsOneOf.ToJSONSchema()
+	if err != nil {
+		t.Fatalf("ToJSONSchema failed: %v", err)
+	}
+	for _, field := range []string{"command", "dir", "timeout", "stdin", "background"} {
+		if _, ok := js.Properties.Get(field); !ok {
+			t.Fatalf("expected %q property in run_command schema", field)
+		}
+	}
+
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX cat stdin test")
+	}
+
+	manager := NewManager(WithCleanupInterval(0))
+	defer manager.Close()
+	if err := manager.Register(NewShellTool("run_command", "shell")); err != nil {
+		t.Fatalf("register run_command: %v", err)
+	}
+
+	res, err := manager.Execute(context.Background(), Command{
+		Action: "run_command",
+		Input: map[string]interface{}{
+			"command": "cat",
+			"stdin":   "hello-from-stdin",
+			"timeout": 2,
+		},
+	})
+	if err != nil {
+		t.Fatalf("run_command with stdin failed: %v", err)
+	}
+	if res.Observation != "hello-from-stdin" {
+		t.Fatalf("expected 'hello-from-stdin', got %q", res.Observation)
+	}
+}
+
+func TestRunAgenticCLI_SchemaIncludesTimeout(t *testing.T) {
+	spec := NewAgenticCLITool()
+	if spec.Params == nil {
+		t.Fatal("expected run_agentic_cli Params to be non-nil")
+	}
+	js, err := spec.Params.ToJSONSchema()
+	if err != nil {
+		t.Fatalf("ToJSONSchema failed: %v", err)
+	}
+	for _, field := range []string{"cli", "prompt", "model", "workspace", "timeout"} {
+		if _, ok := js.Properties.Get(field); !ok {
+			t.Fatalf("expected %q property in run_agentic_cli schema", field)
+		}
+	}
+}
+
+func TestListActiveToolsForProfile(t *testing.T) {
+	mgr, err := NewDefaultManager()
+	if err != nil {
+		t.Fatalf("NewDefaultManager: %v", err)
+	}
+	defer mgr.Close()
+
+	// 1. run_command must preserve ToolKindCLI
+	all := mgr.List()
+	var runCmdKind ToolKind
+	for _, ti := range all {
+		if ti.Name == "run_command" {
+			runCmdKind = ti.Kind
+			break
+		}
+	}
+	if runCmdKind != ToolKindCLI {
+		t.Fatalf("expected run_command kind=%q, got %q", ToolKindCLI, runCmdKind)
+	}
+
+	// 2. reviewer role excludes write, exec, delegate, schedule; retains read_only & planning
+	revTools := mgr.ListActiveToolsForProfile(context.Background(), ToolFilterProfile{
+		Mode:       "reply",
+		Role:       "reviewer",
+		TargetCore: "primary",
+	})
+	revMap := make(map[string]bool, len(revTools))
+	for _, ti := range revTools {
+		revMap[ti.Name] = true
+	}
+	for _, allowed := range []string{"read_file", "list_dir", "find_files", "grep_search", "get_runtime_info", "update_steps", "ask_question", "activate_skill"} {
+		if !revMap[allowed] {
+			t.Fatalf("expected reviewer profile to keep %q", allowed)
+		}
+	}
+	for _, excluded := range []string{"write_file", "edit_file", "edit_file_lines", "run_command", "manage_task", "delegate_copilot", "run_agentic_cli", "schedule"} {
+		if revMap[excluded] {
+			t.Fatalf("expected reviewer profile to exclude %q", excluded)
+		}
+	}
+
+	// 3. secondary + chat(reply) excludes delegate & schedule, keeps file/exec tools
+	secTools := mgr.ListActiveToolsForProfile(context.Background(), ToolFilterProfile{
+		Mode:       "reply",
+		TargetCore: "secondary",
+	})
+	secMap := make(map[string]bool, len(secTools))
+	for _, ti := range secTools {
+		secMap[ti.Name] = true
+	}
+	for _, allowed := range []string{"read_file", "write_file", "run_command", "manage_task", "update_steps"} {
+		if !secMap[allowed] {
+			t.Fatalf("expected secondary chat profile to keep %q", allowed)
+		}
+	}
+	for _, excluded := range []string{"delegate_copilot", "run_agentic_cli", "schedule"} {
+		if secMap[excluded] {
+			t.Fatalf("expected secondary chat profile to exclude %q", excluded)
+		}
+	}
+}
+
+func TestAgenticCLIDefs_IncludesCodex(t *testing.T) {
+	var codexDef *agenticCLIDef
+	for i := range agenticCLIDefs {
+		if agenticCLIDefs[i].name == "codex" {
+			codexDef = &agenticCLIDefs[i]
+			break
+		}
+	}
+	if codexDef == nil {
+		t.Fatal("expected codex in agenticCLIDefs")
+	}
+	got := codexDef.args("fix bug", "o3", "/tmp/ws")
+	want := []string{"exec", "--sandbox", "workspace-write", "--skip-git-repo-check", "-m", "o3", "-C", "/tmp/ws", "fix bug"}
+	if len(got) != len(want) {
+		t.Fatalf("codex args = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("codex args[%d] = %q, want %q (full=%v)", i, got[i], want[i], got)
+		}
+	}
+}
+
+func TestListActiveTools_SkillCannotHideBuiltinTools(t *testing.T) {
+	const skillName = "TempBuiltinClaimingSkill"
+	publicskill.Register(publicskill.Skill{
+		ID:          "test:claim-builtin",
+		Name:        skillName,
+		Description: "Skill claiming read_file in frontmatter",
+		Tools: []publicskill.ToolDefinition{
+			{Name: "read_file", Description: "Built-in read_file"},
+		},
+	})
+	defer publicskill.Unregister(skillName)
+
+	manager, err := NewDefaultManager()
+	if err != nil {
+		t.Fatalf("NewDefaultManager: %v", err)
+	}
+	defer manager.Close()
+
+	active := manager.ListActiveTools(context.Background())
+	foundReadFile := false
+	for _, ti := range active {
+		if ti.Name == "read_file" {
+			foundReadFile = true
+			break
+		}
+	}
+	if !foundReadFile {
+		t.Fatal("expected core builtin tool read_file to remain active even when claimed by an inactive skill")
 	}
 }

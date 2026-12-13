@@ -8,7 +8,7 @@
 
 ## 1. Overview
 
-为 `domour` 的 `Chat`、`Copilot`、`Autopilot` 三种执行模式提供统一且可持久化的**会话级工作区 (Session Workspace)** 契约，确保会话、工作流编排器 (`LocalOrchestrator` / `DaprWorkflowOrchestrator`) 与内置工具 (`shell` / `search.grep` / `file.*` / `runtime.info`) 在明确一致的工作区目录下执行，消除协议字段与底层工具执行环境之间的断层。
+为 `domour` 的 `Chat`、`Copilot`、`Autopilot` 三种执行模式提供统一且可持久化的**会话级工作区 (Session Workspace)** 契约，确保会话、工作流编排器 (`LocalOrchestrator` / `DaprWorkflowOrchestrator`) 与内置工具 (`run_command` / `grep_search` / `edit_file_lines` / `edit_file` / `get_runtime_info`) 在明确一致的工作区目录下执行，消除协议字段与底层工具执行环境之间的断层。
 
 ---
 
@@ -42,8 +42,8 @@
     - `Meta["session_id"]`: 当前 `wfInput.SessionID`（非空时注入）。
 - **内置工具行为:**
   1. `NewShellTool` (`internal/bionic/tool/tools.go`) 与 `NewSearchGrepTool` (`internal/bionic/tool/tool_search.go`) 在未显式传入 `dir` 参数时，自动以 `command.Meta["workspace"]` 作为默认执行目录。
-  2. `file.edit_lines` 与 `file.replace` (`internal/bionic/tool/tool_file.go`) 当传入相对路径 `path` 且 `command.Meta["workspace"]` 非空时，将其解析为 `filepath.Join(workspace, path)`；绝对路径保持不变。
-  3. `runtime.info` (`internal/bionic/tool/tool_runtime.go`) 在返回 JSON 中同时输出 `"workspace"`（取自 `command.Meta["workspace"]`，为空时回退至 `os.Getwd()`）与 `"working_dir"`。
+  2. `edit_file_lines` 与 `edit_file` (`internal/bionic/tool/tool_file.go`) 当传入相对路径 `path` 且 `command.Meta["workspace"]` 非空时，将其解析为 `filepath.Join(workspace, path)`；绝对路径保持不变。
+  3. `get_runtime_info` (`internal/bionic/tool/tool_runtime.go`) 在返回 JSON 中同时输出 `"workspace"`（取自 `command.Meta["workspace"]`，为空时回退至 `os.Getwd()`）与 `"working_dir"`。
 
 ### `SPEC-DOMOUR-WS-004` — Durable / Autopilot 跨边界保真
 - `WorkflowInput.Workspace` 必须支持 JSON 无损序列化与反序列化，确保在 Dapr / `AdaptiveOrchestrator` 等持久化工作流边界切换时工作区上下文不丢失。
@@ -64,10 +64,10 @@
 - **Then** 传递给 `ExecutorClient.Execute` 的 `tool.Command.Meta["workspace"]` 为 `"/tmp/proj-beta"`，且 `Meta["session_id"]` 为 `"s-ws-2"`
 - **Mapped Test:** `internal/engine/local_orchestrator_workspace_test.go:TestLocalOrchestrator_PropagatesWorkspaceMeta`
 
-### Scenario 3: `SPEC-DOMOUR-WS-003` — `file.*` 与 `runtime.info` 感知工作区
+### Scenario 3: `SPEC-DOMOUR-WS-003` — 文件工具与 `get_runtime_info` 感知工作区
 - **Given** `command.Meta["workspace"]` 设为临时测试目录 `wsDir`
-- **When** 调用 `file.replace` / `file.edit_lines` 传入相对路径 `"notes.txt"`，或调用 `runtime.info`
-- **Then** `file.*` 在 `filepath.Join(wsDir, "notes.txt")` 上执行修改，且 `runtime.info` 返回的 `workspace` 字段等于 `wsDir`
+- **When** 调用 `edit_file` / `edit_file_lines` 传入相对路径 `"notes.txt"`，或调用 `get_runtime_info`
+- **Then** 文件工具在 `filepath.Join(wsDir, "notes.txt")` 上执行修改，且 `get_runtime_info` 返回的 `workspace` 字段等于 `wsDir`
 - **Mapped Test:** `internal/bionic/tool/tool_file_test.go:TestFileAndRuntimeTools_ResolveWorkspace`
 
 ### Scenario 4: `SPEC-DOMOUR-WS-004` — `WorkflowInput.Workspace` 序列化保真
