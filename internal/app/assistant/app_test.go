@@ -6,10 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	einomodel "github.com/cloudwego/eino/components/model"
-	"github.com/cloudwego/eino/schema"
 	domourbootstrap "github.com/qtopie/domour/ark/bootstrap"
 	domourmodel "github.com/qtopie/domour/ark/cognitor"
+	"github.com/qtopie/domour/ark/schema"
 	"github.com/qtopie/domour/ark/session"
 	publicskill "github.com/qtopie/domour/ark/skill"
 	runtimespi "github.com/qtopie/domour/ark/spi/runtime"
@@ -145,7 +144,7 @@ type fakeChatModel struct {
 	model    string
 }
 
-func (f *fakeChatModel) Generate(ctx context.Context, messages []*schema.Message, opts ...einomodel.Option) (*schema.Message, error) {
+func (f *fakeChatModel) Generate(ctx context.Context, messages []*schema.Message, opts ...schema.Option) (*schema.Message, error) {
 	for _, m := range messages {
 		if strings.Contains(m.Content, "numbered tactical execution plan") {
 			return schema.AssistantMessage("1. Inspect requirements\n2. Design module\n3. Verify output", nil), nil
@@ -154,7 +153,7 @@ func (f *fakeChatModel) Generate(ctx context.Context, messages []*schema.Message
 	return schema.AssistantMessage("Executed with "+f.provider+"/"+f.model, nil), nil
 }
 
-func (f *fakeChatModel) Stream(ctx context.Context, messages []*schema.Message, opts ...einomodel.Option) (*schema.StreamReader[*schema.Message], error) {
+func (f *fakeChatModel) Stream(ctx context.Context, messages []*schema.Message, opts ...schema.Option) (*schema.StreamReader[*schema.Message], error) {
 	msg, err := f.Generate(ctx, messages, opts...)
 	if err != nil {
 		return nil, err

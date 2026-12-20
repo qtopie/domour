@@ -3,7 +3,7 @@ package infra
 import (
 	"context"
 
-	"github.com/cloudwego/eino/schema"
+	"github.com/qtopie/domour/ark/schema"
 	"github.com/qtopie/domour/ark/spi/cognition"
 )
 
@@ -41,4 +41,3 @@ type AgentOrchestrator interface {
 type CancellableOrchestrator interface {
 	CancelWorkflow(workflowID string) error
 }
-

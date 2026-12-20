@@ -102,7 +102,7 @@ type JobResult struct {
 type BrainstemNode struct {
 	CommandIn   chan CognitiveResult
 	PonsOut     chan CognitiveResult
-	ResponseOut chan MotorFeedback // external: final output → Diencephalon
+	ResponseOut chan MotorFeedback        // external: final output → Diencephalon
 	RouteFn     func(ctx context.Context) // injected by Runtime
 }
 
@@ -160,4 +160,3 @@ func (b *BrainstemNode) startPonsLoop(ctx context.Context) {
 		}
 	}
 }
-

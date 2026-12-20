@@ -512,14 +512,14 @@ func InitStore(cfg *config.DomourConfig) session.SessionStore {
 		fmt.Println("[Bootstrap] Using in-memory Session Store (zero-dependency mode)")
 		return db.NewMemoryStore()
 	}
-	// Default: BadgerDB — survives restarts.
-	badgerStore, err := db.NewBadgerStore("")
+	// Default: atomic JSON file store — survives restarts without mmap/SIGBUS risks.
+	fileStore, err := db.NewFileStore("")
 	if err != nil {
-		fmt.Printf("Error: failed to open BadgerDB store: %v. Falling back to memory store.\n", err)
+		fmt.Printf("Error: failed to open file session store: %v. Falling back to memory store.\n", err)
 		return db.NewMemoryStore()
 	}
-	fmt.Println("[Bootstrap] Initialized BadgerDB Session Store (survives restarts)")
-	return badgerStore
+	fmt.Println("[Bootstrap] Initialized JSON File Session Store (survives restarts)")
+	return fileStore
 }
 
 func resolveAddress() string {

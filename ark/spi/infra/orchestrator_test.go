@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cloudwego/eino/schema"
+	"github.com/qtopie/domour/ark/schema"
 	infraspi "github.com/qtopie/domour/ark/spi/infra"
 	"github.com/qtopie/domour/internal/engine"
 	"github.com/qtopie/domour/internal/infra/eventbus/local"

@@ -14,11 +14,11 @@ import (
 )
 
 type SessionInfo struct {
-	SessionID   string           `json:"session_id"`
-	Provider    string           `json:"provider"`
-	Model       string           `json:"model"`
-	LastMessage string           `json:"last_message"`
-	UpdatedAt   time.Time        `json:"updated_at"`
+	SessionID   string    `json:"session_id"`
+	Provider    string    `json:"provider"`
+	Model       string    `json:"model"`
+	LastMessage string    `json:"last_message"`
+	UpdatedAt   time.Time `json:"updated_at"`
 	History     []Message `json:"history,omitempty"`
 }
 
@@ -156,7 +156,7 @@ func parseCliSession(filePath string) (*SessionInfo, error) {
 
 	scanner := bufio.NewScanner(file)
 	var info SessionInfo
-	
+
 	// Determine provider by path
 	if strings.Contains(filePath, ".antigravity") {
 		info.Provider = "agy-cli"

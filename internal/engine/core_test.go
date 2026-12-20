@@ -88,22 +88,22 @@ func TestRuntimeBiomorphicPathways(t *testing.T) {
 func TestTimeoutAndRingBufferEviction(t *testing.T) {
 	// 1. Test ring buffer evict and push functionality on channel
 	ch := make(chan brain.SensorySignal, 2)
-	
+
 	brain.EvictAndPushChannel(ch, brain.SensorySignal{Source: "test1"})
 	brain.EvictAndPushChannel(ch, brain.SensorySignal{Source: "test2"})
-	
+
 	// This push should evict "test1" and enqueue "test3"
 	brain.EvictAndPushChannel(ch, brain.SensorySignal{Source: "test3"})
-	
+
 	if len(ch) != 2 {
 		t.Fatalf("expected channel length 2, got %d", len(ch))
 	}
-	
+
 	first := <-ch
 	if first.Source != "test2" {
 		t.Errorf("expected first element to be test2 (test1 evicted), got %s", first.Source)
 	}
-	
+
 	second := <-ch
 	if second.Source != "test3" {
 		t.Errorf("expected second element to be test3, got %s", second.Source)
@@ -268,5 +268,3 @@ func TestCerebrumSimpleCerebellumVerifyProblemAndFix(t *testing.T) {
 		}
 	}
 }
-
-

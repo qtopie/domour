@@ -39,8 +39,8 @@ func WatchConfig(callback func()) {
 			defer watcher.Close()
 
 			var (
-				debounce     *time.Timer
-				debounceMu   sync.Mutex
+				debounce   *time.Timer
+				debounceMu sync.Mutex
 			)
 
 			triggerReload := func(name string) {

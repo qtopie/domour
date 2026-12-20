@@ -139,7 +139,7 @@ func TestArkHubProviderManager(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ListProviders failed: %v", err)
 		}
-		
+
 		foundOpenAI := false
 		for _, item := range list {
 			if item.ID == "openai" {
@@ -235,4 +235,3 @@ func (r *bionicToolResolver) GetSkill(ctx context.Context, id string) (*SkillMan
 		Description: s.Description,
 	}, nil
 }
-

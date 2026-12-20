@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cloudwego/eino/schema"
+	"github.com/qtopie/domour/ark/schema"
 	"github.com/qtopie/domour/internal/app/assistant/shared"
 	"github.com/qtopie/domour/internal/bionic/tool"
 	"github.com/qtopie/domour/internal/cognitor/proxy"
@@ -22,7 +22,7 @@ type orchestratorToolMgrExecutor struct {
 func (e *orchestratorToolMgrExecutor) Execute(ctx context.Context, cmd tool.Command) (tool.Result, error) {
 	return e.mgr.Execute(ctx, cmd)
 }
-func (e *orchestratorToolMgrExecutor) Veto(context.Context, string) bool         { return false }
+func (e *orchestratorToolMgrExecutor) Veto(context.Context, string) bool { return false }
 func (e *orchestratorToolMgrExecutor) ListTools(context.Context) ([]tool.ToolInfo, error) {
 	return e.mgr.List(), nil
 }

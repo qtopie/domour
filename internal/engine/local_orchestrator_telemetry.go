@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/cloudwego/eino/schema"
+	"github.com/qtopie/domour/ark/schema"
 	domourtelem "github.com/qtopie/domour/ark/telemetry"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"

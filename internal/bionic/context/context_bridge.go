@@ -14,10 +14,10 @@ import (
 // This is the ONLY way context crosses Agent boundaries — agents cannot
 // read each other's Pristine Graph or STM directly.
 type ContextPackage struct {
-	ID          string            // Unique ID (e.g. "pkg-<agentID>-<seq>")
-	SourceAgent string            // Publishing Agent ID
-	TargetAgent string            // "" = broadcast, non-empty = directed
-	Scope       ContextScope      // global | local | isolated
+	ID          string       // Unique ID (e.g. "pkg-<agentID>-<seq>")
+	SourceAgent string       // Publishing Agent ID
+	TargetAgent string       // "" = broadcast, non-empty = directed
+	Scope       ContextScope // global | local | isolated
 	SessionID   string
 	TopicID     string
 	Label       string            // Human label (e.g. "fraud-analysis-result")
@@ -72,8 +72,8 @@ type ContextBridge struct {
 	// subscriptions maps agentID → set of channels they're subscribed to
 	subscriptions map[string]map[string]struct{}
 
-	cap  int // max packages per channel
-	mu   sync.RWMutex
+	cap int // max packages per channel
+	mu  sync.RWMutex
 }
 
 // NewContextBridge creates a bridge with the given per-channel capacity.

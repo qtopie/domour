@@ -27,12 +27,12 @@ func (p *LLMDiscoveryProvider) Discover(ctx context.Context) ([]Entry, error) {
 	var entries []Entry
 	for _, modelName := range result.Models {
 		entry := Entry{
-			ID:       fmt.Sprintf("%s:%s", result.Provider, modelName),
-			Type:     ResourceLLM,
-			Provider: result.Provider,
-			Name:     modelName,
-			Source:   result.Source,
-			Status:   StatusOnline,
+			ID:        fmt.Sprintf("%s:%s", result.Provider, modelName),
+			Type:      ResourceLLM,
+			Provider:  result.Provider,
+			Name:      modelName,
+			Source:    result.Source,
+			Status:    StatusOnline,
 			LastCheck: time.Now().Unix(),
 		}
 

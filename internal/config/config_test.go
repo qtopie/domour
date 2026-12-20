@@ -151,7 +151,7 @@ func TestDaprAddressAndAppIDPreferEnv(t *testing.T) {
 
 func TestIsDebug(t *testing.T) {
 	cfg := DomourConfig{}
-	
+
 	t.Run("DefaultFalse", func(t *testing.T) {
 		if cfg.IsDebug() {
 			t.Error("IsDebug() should be false by default")

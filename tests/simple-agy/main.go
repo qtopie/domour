@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	chatpb "github.com/qtopie/domour/gen/assistant/chat"
 	"github.com/qtopie/domour/ark/bootstrap"
+	chatpb "github.com/qtopie/domour/gen/assistant/chat"
 	"github.com/qtopie/domour/internal/config"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -201,10 +201,10 @@ func main() {
 	defer chatCancel()
 
 	fmt.Println("[Client] Sending Chat request to agy-cli...")
-	
+
 	var stream chatpb.ChatService_ChatClient
 	var firstResp *chatpb.ChatResponse
-	
+
 	for attempt := 1; attempt <= 15; attempt++ {
 		stream, err = client.Chat(chatCtx, &chatpb.ChatRequest{
 			SessionId: "agy-vproxy-session",
@@ -224,7 +224,7 @@ func main() {
 			}
 			log.Fatalf("[Client] Error receiving from stream: %v", recvErr)
 		}
-		
+
 		if strings.Contains(err.Error(), "is not ready") {
 			fmt.Printf("[Client] Provider not ready yet (attempt %d/15), retrying in 1s...\n", attempt)
 			time.Sleep(1 * time.Second)
@@ -242,7 +242,7 @@ func main() {
 			firstResp.GetContent(),
 		)
 	}
-	
+
 	for {
 		resp, err := stream.Recv()
 		if err == io.EOF {

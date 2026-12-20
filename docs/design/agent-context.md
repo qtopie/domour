@@ -252,10 +252,10 @@ type STMConfig struct {
 ### 3.4 共享缓存 — 实际代码 `ContextCache`
 
 ```go
-// 双 TTL L1 缓存（Otter 库实现）
+// 双 TTL L1 缓存（ark/infra/cache 纯标准库 LRU+TTL 实现）
 type ContextCache struct {
-    longCache  *otter.Cache[string, any]  // 30min — Tier 1/2 固定内容
-    shortCache *otter.Cache[string, any]  // 5min  — Tier 3 JIT / Session / Topic
+    longCache  *cache.Cache[string, string]  // 30min — Tier 1/2 固定内容
+    shortCache *cache.Cache[string, string]  // 5min  — Tier 3 JIT / Session / Topic
 }
 
 // 缓存键层级:
@@ -586,7 +586,7 @@ func (m *ContextManager) RenderForCLI(ctx context.Context, ac *AssembledContext)
 MemoryContextManager (Tier 1~3)      ← 文件系统 + L1 缓存
          │
 session.Manager                     ← 会话状态管理
-  ├── L1: 进程内 Otter 缓存 (Instant)
+  ├── L1: 进程内 LRU+TTL 缓存 (ark/infra/cache)
   ├── L2: SurrealDB 缓存表 (24h TTL)  [可选]
   └── DB: SurrealDB 会话表 (持久化)    [仅 Core 模式]
 ```
@@ -620,7 +620,7 @@ session.Manager                     ← 会话状态管理
 
 ```go
 // Core 模式: 使用 SurrealDB (持久化)
-// Standalone 模式: 使用 MemoryStore (进程内) 或 BadgerStore (磁盘)
+// Standalone 模式: 使用 MemoryStore (进程内) 或 FileStore (原子 JSON 文件)
 
 switch mode {
 case CoreMode:
@@ -628,7 +628,7 @@ case CoreMode:
 case DevMode:
     store = NewMemoryStore()
 case StandaloneMode:
-    store = NewBadgerStore(path) // 文件级持久化
+    store = NewFileStore(path) // 原子 JSON 文件持久化
 }
 ```
 

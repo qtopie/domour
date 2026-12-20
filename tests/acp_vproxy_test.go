@@ -36,7 +36,7 @@ func TestAgyVProxyProxyMode(t *testing.T) {
 	// 2. Start the Domour ACP Server in a sub-process
 	fmt.Println("[Step 2] Starting ACP Server...")
 	cmd := exec.Command("./domour_test_bin", "acp")
-	
+
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatalf("Failed to get stdin: %v", err)
@@ -45,7 +45,7 @@ func TestAgyVProxyProxyMode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to get stdout: %v", err)
 	}
-	
+
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("Failed to start server: %v", err)
 	}
@@ -93,7 +93,7 @@ func TestAgyVProxyProxyMode(t *testing.T) {
 
 	// Wait for response (agy-cli via vproxy might take a few seconds)
 	fmt.Println("[Step 5] Waiting for Agy-CLI response (check backend logs for vproxy wrapping)...")
-	
+
 	select {
 	case finalResp := <-readMsgAsync(reader):
 		if finalResp.Error != nil {

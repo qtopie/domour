@@ -1,0 +1,54 @@
+vars: {
+  target_app: "mobile-app"
+  device_type: "android"
+}
+
+start: "用户请求部署 App 至真机" {
+  shape: person
+  class: trigger
+}
+
+preflight: "ADB 与设备就绪诊断 Agent" {
+  shape: rectangle
+  class: agent
+  model: "deepseek-chat"
+  system_prompt: "检查主机环境 ADB 工具链、无线调试端口或 USB 连通性，分析手机是否处于就绪状态"
+}
+
+dev_guide: "开发者模式与配对引导 Agent" {
+  shape: rectangle
+  class: agent
+  model: "deepseek-chat"
+  system_prompt: "根据手机品牌型号指导用户开启开发者选项、USB/无线调试，并提示输入配对码或就绪信号"
+}
+
+wait_device_ready: "等待手机连接并确认就绪" {
+  shape: diamond
+  class: guardrail
+}
+
+build_and_install: "构建 APK 并执行 ADB 安装" {
+  shape: cylinder
+  class: pipeline
+  pipeline_id: "mobile-app-ci"
+  task: "build_and_adb_install"
+}
+
+confirm_app_launch: "手机端 App 打开与运行确认" {
+  shape: diamond
+  class: guardrail
+}
+
+security_cleanup: "安全与调试模式关闭引导 Agent" {
+  shape: rectangle
+  class: agent
+  model: "deepseek-chat"
+  system_prompt: "指导用户关闭开发者选项/无线调试，保障移动终端日常网络安全"
+}
+
+start -> preflight
+preflight -> dev_guide
+dev_guide -> wait_device_ready
+wait_device_ready -> build_and_install
+build_and_install -> confirm_app_launch
+confirm_app_launch -> security_cleanup

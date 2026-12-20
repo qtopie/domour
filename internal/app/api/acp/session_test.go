@@ -12,9 +12,14 @@ type mockTransport struct {
 	lastWritten any
 }
 
-func (m *mockTransport) ReadMessage(ctx context.Context) (*acp.JSONRPCRequest, error) { return nil, nil }
-func (m *mockTransport) WriteMessage(ctx context.Context, msg any) error            { m.lastWritten = msg; return nil }
-func (m *mockTransport) Close() error                                              { return nil }
+func (m *mockTransport) ReadMessage(ctx context.Context) (*acp.JSONRPCRequest, error) {
+	return nil, nil
+}
+func (m *mockTransport) WriteMessage(ctx context.Context, msg any) error {
+	m.lastWritten = msg
+	return nil
+}
+func (m *mockTransport) Close() error { return nil }
 
 func TestSession_HandleInitialize(t *testing.T) {
 	ctx := context.Background()

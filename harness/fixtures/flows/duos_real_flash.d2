@@ -1,0 +1,52 @@
+vars: {
+  target_device: "Milk-V Duo S (SG2000)"
+  firmware_dir: "/home/qtopierw/workspace/projects/duos/firmware/linux7-emmc"
+  recovery_vid_pid: "3346:1000"
+}
+
+start: "开始" {
+  shape: circle
+  class: trigger
+}
+
+preflight: "Linux 7.0 固件完整性校验" {
+  shape: rectangle
+  class: step
+  task: "verify_firmware_integrity"
+}
+
+recovery_guide: "Recovery 物理按键与连接监听" {
+  shape: rectangle
+  class: step
+  task: "monitor_usb_events"
+}
+
+wait_recovery_device: "50ms 极速硬件监听门禁 (Guardrail)" {
+  shape: diamond
+  class: guardrail
+}
+
+flash_firmware: "usb_dl 确定性固件全量烧录 Pipeline" {
+  shape: cylinder
+  class: pipeline
+  pipeline_id: "duos-flasher"
+  task: "flash_linux7_emmc"
+}
+
+boot_probe: "Linux 7.0 启动与网络准入自探测" {
+  shape: rectangle
+  class: step
+  task: "probe_network_ssh"
+}
+
+end: "结束" {
+  shape: circle
+  class: step
+}
+
+start -> preflight
+preflight -> recovery_guide
+recovery_guide -> wait_recovery_device
+wait_recovery_device -> flash_firmware
+flash_firmware -> boot_probe
+boot_probe -> end

@@ -69,10 +69,10 @@ type GeminiOAuthCreds struct {
 }
 
 type GeminiQuotaBucket struct {
-	Model          string  `json:"model"`
-	RemainingQuota int     `json:"remainingQuota"`
-	ResetTime      string  `json:"resetTime"`
-	QuotaLimit     int     `json:"quotaLimit"`
+	Model           string  `json:"model"`
+	RemainingQuota  int     `json:"remainingQuota"`
+	ResetTime       string  `json:"resetTime"`
+	QuotaLimit      int     `json:"quotaLimit"`
 	UsagePercentage float64 `json:"usagePercentage"`
 }
 
@@ -204,7 +204,7 @@ func loadAgyOAuthCreds() (*GeminiOAuthCreds, error) {
 	if err := json.Unmarshal(data, &creds); err != nil {
 		return nil, err
 	}
-	
+
 	return &creds, nil
 }
 

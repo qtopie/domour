@@ -8,16 +8,18 @@ import (
 	"os"
 	"strings"
 
-	"github.com/cloudwego/eino-ext/components/model/openai"
-	"github.com/cloudwego/eino-ext/components/model/qwen"
-	"github.com/cloudwego/eino/components/model"
+	"github.com/qtopie/domour/ark/schema"
 	"github.com/qtopie/domour/internal/infra/llm/cli"
+	"github.com/qtopie/domour/internal/infra/llm/openai"
 	"github.com/qtopie/domour/internal/infra/llm/runtime"
 )
 
 // DefaultLlamaCppBaseURL is the last-resort fallback base URL for llamacpp
 // when neither config nor environment variables specify one.
 const DefaultLlamaCppBaseURL = "http://127.0.0.1:8082/v1"
+
+// DefaultQwenCompatibleBaseURL is the DashScope OpenAI-compatible endpoint for Qwen.
+const DefaultQwenCompatibleBaseURL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
 
 // ResolveLlamaCppBaseURL returns the configured base URL, falling back to
 // DOMOUR_LLAMACPP_BASE_URL, and finally DefaultLlamaCppBaseURL.
@@ -61,17 +63,13 @@ func (s *sessionHeaderTransport) RoundTrip(req *http.Request) (*http.Response, e
 }
 
 // NewChatModel creates a new LLM instance based on the provider config.
-func NewChatModel(ctx context.Context, cfg *Config) (model.ChatModel, error) {
+func NewChatModel(ctx context.Context, cfg *Config) (schema.ChatModel, error) {
 	httpClient, err := newHTTPClientWithProxy(cfg.ProxyURL)
 	if err != nil {
 		return nil, err
 	}
 
 	switch strings.ToLower(strings.TrimSpace(cfg.Provider)) {
-	// case "homa":
-	// 	return homa.NewHomaChatModel(&homa.HomaChatModelConfig{
-	// 		APIKey: cfg.APIKey,
-	// 	})
 	case "agy-sdk", "agy_sdk", "antigravity-sdk":
 		return cli.New(&cli.Config{
 			Provider: "agy-sdk",
@@ -124,23 +122,21 @@ func NewChatModel(ctx context.Context, cfg *Config) (model.ChatModel, error) {
 	case "azure", "azure-openai", "azure_openai":
 		azureCfg := *cfg
 		apiVersion := "2024-06-01" // default stable version
-		
+
 		if u, err := url.Parse(azureCfg.BaseURL); err == nil && u.Host != "" {
 			if q := u.Query(); q.Get("api-version") != "" {
 				apiVersion = q.Get("api-version")
 			}
 			azureCfg.BaseURL = u.Scheme + "://" + u.Host
 		}
-		
-		c := &openai.ChatModelConfig{
+
+		c := &openai.Config{
 			APIKey:     azureCfg.APIKey,
 			Model:      azureCfg.Model,
 			ByAzure:    true,
 			BaseURL:    azureCfg.BaseURL,
 			APIVersion: apiVersion,
-		}
-		if httpClient != nil {
-			c.HTTPClient = httpClient
+			HTTPClient: httpClient,
 		}
 		return openai.NewChatModel(ctx, c)
 	case "openai":
@@ -177,29 +173,22 @@ func NewChatModel(ctx context.Context, cfg *Config) (model.ChatModel, error) {
 
 		return newOpenAICompatibleChatModel(ctx, httpClient, llamacppCfg)
 	case "qwen":
-		c := &qwen.ChatModelConfig{
-			APIKey: cfg.APIKey,
-			Model:  cfg.Model,
+		qwenCfg := *cfg
+		if strings.TrimSpace(qwenCfg.BaseURL) == "" {
+			qwenCfg.BaseURL = DefaultQwenCompatibleBaseURL
 		}
-		if httpClient != nil {
-			c.HTTPClient = httpClient
-		}
-		return qwen.NewChatModel(ctx, c)
+		return newOpenAICompatibleChatModel(ctx, httpClient, qwenCfg)
 	default:
 		return nil, fmt.Errorf("unsupported provider: %s", cfg.Provider)
 	}
 }
 
-func newOpenAICompatibleChatModel(ctx context.Context, httpClient *http.Client, cfg Config) (model.ChatModel, error) {
-	c := &openai.ChatModelConfig{
-		APIKey: cfg.APIKey,
-		Model:  cfg.Model,
-	}
-	if httpClient != nil {
-		c.HTTPClient = httpClient
-	}
-	if cfg.BaseURL != "" {
-		c.BaseURL = cfg.BaseURL
+func newOpenAICompatibleChatModel(ctx context.Context, httpClient *http.Client, cfg Config) (schema.ChatModel, error) {
+	c := &openai.Config{
+		APIKey:     cfg.APIKey,
+		Model:      cfg.Model,
+		BaseURL:    cfg.BaseURL,
+		HTTPClient: httpClient,
 	}
 	return openai.NewChatModel(ctx, c)
 }
@@ -250,4 +239,3 @@ func parseProxyURL(proxyURLRaw string) (*url.URL, error) {
 		return nil, fmt.Errorf("unsupported proxy scheme %q, only http/https/socks5/socks5h are supported", proxyURL.Scheme)
 	}
 }
-

@@ -125,7 +125,7 @@ func TestSSEClient(t *testing.T) {
 	defer cancel()
 
 	sseDataChan := make(chan string, 5)
-	
+
 	tsMock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/sse" {
 			w.Header().Set("Content-Type", "text/event-stream")
@@ -175,7 +175,7 @@ func TestSSEClient(t *testing.T) {
 			}
 			bytesData, _ := json.Marshal(resp)
 			sseDataChan <- fmt.Sprintf("event: message\ndata: %s\n\n", string(bytesData))
-			
+
 			w.WriteHeader(http.StatusOK)
 			return
 		}

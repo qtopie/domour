@@ -163,7 +163,6 @@ func FindRunningPIDs() map[string]int {
 		return findRunningPIDsPOSIX()
 	}
 
-
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue

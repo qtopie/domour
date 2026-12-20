@@ -1,0 +1,53 @@
+direction: right
+
+vars: {
+  target: "milkv-duos-emmc"
+  kernel: "7.0.6-qkj1-duos"
+  vid_pid_recovery: "3346:1000"
+  vid_pid_system: "3346:100c"
+  opensbi_rsv: "0x80000000 0x80000"
+}
+
+trigger: "用户触发 eMMC 固件刷机 / 升级" {
+  shape: person
+  class: trigger
+}
+
+preflight: "固件与引导链完整性预检" {
+  shape: rectangle
+  class: step
+  action: "check_firmware"
+  task: "check_firmware"
+}
+
+wait_recovery: "等待板卡进入 Recovery 模式 (PID 1000)" {
+  shape: diamond
+  class: guardrail
+  event: "usb_device_connected"
+}
+
+flash_emmc: "执行 usb_dl 底层镜像极速烧录" {
+  shape: cylinder
+  class: pipeline
+  pipeline_id: "duos-flasher"
+  task: "execute_usb_dl"
+}
+
+wait_reboot: "等待板卡完成重启并进入系统模式 (PID 100c)" {
+  shape: diamond
+  class: guardrail
+  event: "usb_device_ncm"
+}
+
+verify_system: "全链路连通性与 Linux 7.0 验证" {
+  shape: rectangle
+  class: step
+  action: "verify_system_online"
+  task: "verify_system_online"
+}
+
+trigger -> preflight
+preflight -> wait_recovery: "outputs.ok == true"
+wait_recovery -> flash_emmc: "outputs.approved == true"
+flash_emmc -> wait_reboot: "outputs.exit_code == 0"
+wait_reboot -> verify_system: "outputs.approved == true"

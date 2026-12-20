@@ -55,7 +55,7 @@ type ContextGraph struct {
 	Scope     ContextScope
 	SessionID string
 	AgentID   string
-	Version   int64     // Monotonic version
+	Version   int64 // Monotonic version
 	UpdatedAt time.Time
 }
 

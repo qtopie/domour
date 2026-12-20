@@ -141,4 +141,3 @@ func TestCIWorkflowFile_MatrixOS(t *testing.T) {
 		t.Errorf("Expected matrix to contain both ubuntu and macos, got: %v", osList)
 	}
 }
-

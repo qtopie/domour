@@ -66,3 +66,32 @@ func TestNewChatModelSupportsDeepSeek(t *testing.T) {
 		t.Fatal("NewChatModel(deepseek) returned nil model")
 	}
 }
+
+func TestNewChatModelSupportsQwenAndAzure(t *testing.T) {
+	t.Parallel()
+
+	qwenModel, err := NewChatModel(t.Context(), &Config{
+		Provider: "qwen",
+		Model:    "qwen-plus",
+		APIKey:   "fake-qwen-key",
+	})
+	if err != nil {
+		t.Fatalf("NewChatModel(qwen) error = %v", err)
+	}
+	if qwenModel == nil {
+		t.Fatal("NewChatModel(qwen) returned nil model")
+	}
+
+	azureModel, err := NewChatModel(t.Context(), &Config{
+		Provider: "azure",
+		Model:    "gpt-4o",
+		APIKey:   "fake-azure-key",
+		BaseURL:  "https://example.openai.azure.com/?api-version=2024-08-01-preview",
+	})
+	if err != nil {
+		t.Fatalf("NewChatModel(azure) error = %v", err)
+	}
+	if azureModel == nil {
+		t.Fatal("NewChatModel(azure) returned nil model")
+	}
+}

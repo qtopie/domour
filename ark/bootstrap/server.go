@@ -255,21 +255,21 @@ type options struct {
 	orchestrator        infraspi.AgentOrchestrator
 	orchestratorWrapper func(infraspi.AgentOrchestrator) infraspi.AgentOrchestrator
 	eventBus            eventbus.EventBus
-	router            runtimespi.Router
-	executionPolicies map[cognition.ExecutionMode]cognition.ModeExecutionPolicy
-	deepMemoryStore   cognition.DeepMemoryStore
-	sensorProbes      []cognition.SensorProbe
-	reflexHandlers    []cognition.ReflexHandler
-	notificationSink  cognition.NotificationSink
-	approvalGate      cognition.ApprovalGate
-	securityGate      security.SecurityGate
-	taskManager       capability.TaskManager
-	questionAsker     capability.QuestionAsker
-	stepHandler       capability.StepHandler
-	scheduler         capability.Scheduler
-	scheduleHandler   capability.ScheduleTriggerHandler
-	sandboxPolicy     *capability.SandboxPolicy
-	consciousnessCfg  *brain.ConsciousnessConfig
+	router              runtimespi.Router
+	executionPolicies   map[cognition.ExecutionMode]cognition.ModeExecutionPolicy
+	deepMemoryStore     cognition.DeepMemoryStore
+	sensorProbes        []cognition.SensorProbe
+	reflexHandlers      []cognition.ReflexHandler
+	notificationSink    cognition.NotificationSink
+	approvalGate        cognition.ApprovalGate
+	securityGate        security.SecurityGate
+	taskManager         capability.TaskManager
+	questionAsker       capability.QuestionAsker
+	stepHandler         capability.StepHandler
+	scheduler           capability.Scheduler
+	scheduleHandler     capability.ScheduleTriggerHandler
+	sandboxPolicy       *capability.SandboxPolicy
+	consciousnessCfg    *brain.ConsciousnessConfig
 }
 
 // WithExecutionPolicies configures mode-aware execution policies for chat/copilot/autopilot.

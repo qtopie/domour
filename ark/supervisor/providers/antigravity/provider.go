@@ -16,7 +16,6 @@ import (
 	"github.com/qtopie/domour/ark/supervisor"
 )
 
-
 const ProviderName = "antigravity"
 
 // AntigravityProvider 实现针对 Antigravity CLI (agy) 的 AgentProvider 接口
@@ -444,8 +443,6 @@ func FindIDEExecutableForOS(targetOS string) (string, bool) {
 
 	return "", false
 }
-
-
 
 // MatchSession 检查 sessionID 是否匹配 Antigravity 的 brain 会话目录
 func (p *AntigravityProvider) MatchSession(sessionID string) (string, bool) {

@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cloudwego/eino/schema"
+	"github.com/qtopie/domour/ark/schema"
 	"github.com/qtopie/domour/ark/spi/cognition"
 	domourtelem "github.com/qtopie/domour/ark/telemetry"
 	"github.com/qtopie/domour/internal/app/assistant/shared"
@@ -54,13 +54,13 @@ var orchLog = slog.Default().With(slog.String("component", "LocalOrchestrator"))
 
 // LocalOrchestrator implements the AgentOrchestrator interface locally in memory.
 type LocalOrchestrator struct {
-	cognitor        CognitorClient
-	executor        ExecutorClient
-	eb              eventbus.EventBus
-	mu              sync.RWMutex
-	states          map[string]*WorkflowState
-	doneChan        map[string]chan struct{}
-	cancels         map[string]context.CancelFunc
+	cognitor           CognitorClient
+	executor           ExecutorClient
+	eb                 eventbus.EventBus
+	mu                 sync.RWMutex
+	states             map[string]*WorkflowState
+	doneChan           map[string]chan struct{}
+	cancels            map[string]context.CancelFunc
 	policies           map[cognition.ExecutionMode]cognition.ModeExecutionPolicy
 	episodeRecorder    func(ctx context.Context, ep cognition.Episode)
 	trajectoryRecorder func(ctx context.Context, tr *domourtelem.AgentTrajectory)
@@ -515,8 +515,8 @@ func (o *LocalOrchestrator) runReActLoop(ctx context.Context, workflowID string,
 				sanitized := tool.SanitizeToolName(t.Name)
 				toolMapping[sanitized] = t.Name
 			}
-			einoTools := tool.GetEinoToolSchemas(activeTools)
-			if bindErr := brainClient.BindTools(einoTools); bindErr != nil {
+			toolSchemas := tool.GetToolSchemas(activeTools)
+			if bindErr := brainClient.BindTools(toolSchemas); bindErr != nil {
 				// Log/ignore bind errors
 			}
 		}

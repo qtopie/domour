@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cloudwego/eino/schema"
+	"github.com/qtopie/domour/ark/schema"
 	"github.com/qtopie/domour/internal/bionic/tool"
 	"github.com/qtopie/domour/internal/cognitor/proxy"
 )
@@ -18,9 +18,9 @@ type mockDiencephalonClient struct {
 	toolResult string
 }
 
-func (m *mockDiencephalonClient) Provider() string { return "mock-provider" }
-func (m *mockDiencephalonClient) Model() string    { return "mock-model" }
-func (m *mockDiencephalonClient) Type() string     { return "api" }
+func (m *mockDiencephalonClient) Provider() string                          { return "mock-provider" }
+func (m *mockDiencephalonClient) Model() string                             { return "mock-model" }
+func (m *mockDiencephalonClient) Type() string                              { return "api" }
 func (m *mockDiencephalonClient) IsReady(ctx context.Context) (bool, error) { return true, nil }
 
 func (m *mockDiencephalonClient) GenerateMessage(ctx context.Context, messages []*schema.Message) (*schema.Message, error) {

@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	appconfig "github.com/qtopie/domour/internal/config"
 	"github.com/qtopie/domour/internal/cognitor/proxy"
+	appconfig "github.com/qtopie/domour/internal/config"
 	brainllm "github.com/qtopie/domour/internal/infra/llm"
 )
 

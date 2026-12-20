@@ -18,10 +18,10 @@ import (
 
 // STMConfig defines the ring buffer parameters.
 type STMConfig struct {
-	Capacity        int           // Max nodes in buffer
-	ProtectedTurns  int           // Number of recent turns that skip compression
-	TokenBudget     int           // Max total tokens
-	SummaryInterval int           // Compress every N non-protected turns
+	Capacity        int // Max nodes in buffer
+	ProtectedTurns  int // Number of recent turns that skip compression
+	TokenBudget     int // Max total tokens
+	SummaryInterval int // Compress every N non-protected turns
 }
 
 // DefaultSTMConfig returns sensible defaults for the STM window.
@@ -157,8 +157,8 @@ type ContextManager struct {
 	toolMgr     *tool.Manager
 	pipeline    *PipelineOrchestrator
 	bridge      *ContextBridge // Cross-Agent context handoff
-	mode        string        // Current system mode (e.g., "balanced", "deep_think", "performance")
-	provider    string        // Target LLM provider (e.g., "cli", "openai")
+	mode        string         // Current system mode (e.g., "balanced", "deep_think", "performance")
+	provider    string         // Target LLM provider (e.g., "cli", "openai")
 	workflowIDs []string
 
 	mu        sync.RWMutex
@@ -268,12 +268,12 @@ func (cm *ContextManager) AppendMessage(turnID string, role string, content stri
 
 // AssembledContext holds the complete assembled context ready for rendering.
 type AssembledContext struct {
-	Tier1System string // Mode-aware system instruction
-	Tier2Project string // Project memory context
-	Tier3JIT     string // JIT-discovered file content
+	Tier1System  string          // Mode-aware system instruction
+	Tier2Project string          // Project memory context
+	Tier3JIT     string          // JIT-discovered file content
 	History      []*ConcreteNode // STM sliding window (sorted)
-	UserInput    string // Current user message
-	TokenBudget  int    // Remaining budget after assembly
+	UserInput    string          // Current user message
+	TokenBudget  int             // Remaining budget after assembly
 }
 
 // Assemble builds the full context by combining MemoryContextManager (Tier 1-3)
@@ -319,18 +319,19 @@ func (cm *ContextManager) Assemble(ctx context.Context, userMessage string, work
 
 // Message represents a single message in the LLM prompt array.
 type Message struct {
-	Role    string `json:"role"`    // "system" | "user" | "assistant"
+	Role    string `json:"role"` // "system" | "user" | "assistant"
 	Content string `json:"content"`
 }
 
 // RenderForAPI converts the AssembledContext into a []Message suitable
-// for EINO or any structured API provider.
+// for ark/schema or any structured API provider.
 //
 // ⚠️  Prompt Caching Strategy:
-//   messages[0] (system) = Tier 1 + Tier 2 — PURE STATIC.
-//   Static prefix MUST be byte-identical across all Agents and calls
-//   so LLM provider KV cache hits at maximum depth.
-//   Dynamic content (JIT, history, user input) goes AFTER the prefix.
+//
+//	messages[0] (system) = Tier 1 + Tier 2 — PURE STATIC.
+//	Static prefix MUST be byte-identical across all Agents and calls
+//	so LLM provider KV cache hits at maximum depth.
+//	Dynamic content (JIT, history, user input) goes AFTER the prefix.
 func (cm *ContextManager) RenderForAPI(ac *AssembledContext) []Message {
 	var messages []Message
 
@@ -478,12 +479,12 @@ func (cm *ContextManager) RenderForCerebellum(ac *AssembledContext, intent, curr
 //   - Pristine Graph — it has no graph awareness at all
 //   - Cross-agent bridge — it's just a relay
 type DiencephalonPayload struct {
-	Messages    []Message // The final prompt ready for the LLM
-	Provider    string    // "openai" | "deepseek" | "gemini" | "cli"
-	Model       string    // Specific model name
-	Tools       []string  // Tool definitions already serialized (for API providers)
-	SessionID   string
-	TopicID     string
+	Messages  []Message // The final prompt ready for the LLM
+	Provider  string    // "openai" | "deepseek" | "gemini" | "cli"
+	Model     string    // Specific model name
+	Tools     []string  // Tool definitions already serialized (for API providers)
+	SessionID string
+	TopicID   string
 }
 
 // RenderForDiencephalon produces the minimal payload for the LLM relay.

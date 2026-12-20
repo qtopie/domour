@@ -280,4 +280,3 @@ func TestEngine_ChatStream(t *testing.T) {
 		t.Errorf("expected last chunk to have Done: true, got %+v", last)
 	}
 }
-

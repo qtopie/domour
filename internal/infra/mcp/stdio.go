@@ -23,9 +23,9 @@ type StdioClient struct {
 	stdout io.ReadCloser
 	stderr io.ReadCloser
 
-	nextID     int64
-	pendingMu  sync.Mutex
-	pending    map[string]chan *JSONRPCResponse
+	nextID      int64
+	pendingMu   sync.Mutex
+	pending     map[string]chan *JSONRPCResponse
 	initialized bool
 
 	closeOnce sync.Once
@@ -34,11 +34,11 @@ type StdioClient struct {
 
 func NewStdioClient(command string, args []string, env map[string]string) *StdioClient {
 	return &StdioClient{
-		command:   command,
-		args:      args,
-		env:       env,
-		pending:   make(map[string]chan *JSONRPCResponse),
-		done:      make(chan struct{}),
+		command: command,
+		args:    args,
+		env:     env,
+		pending: make(map[string]chan *JSONRPCResponse),
+		done:    make(chan struct{}),
 	}
 }
 

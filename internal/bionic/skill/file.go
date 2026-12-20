@@ -37,7 +37,7 @@ func (r *FileRegistry) Register(ctx context.Context, s *Skill) error {
 	}
 
 	path := filepath.Join(r.dir, s.ID+".json")
-	
+
 	now := time.Now().Unix()
 	s.UpdatedAt = now
 	if s.CreatedAt == 0 {

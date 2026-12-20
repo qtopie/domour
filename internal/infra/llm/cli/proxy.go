@@ -18,9 +18,8 @@ import (
 
 	"log/slog"
 
-	"github.com/cloudwego/eino/components/model"
-	"github.com/cloudwego/eino/schema"
 	"github.com/google/uuid"
+	"github.com/qtopie/domour/ark/schema"
 	providerruntime "github.com/qtopie/domour/internal/infra/llm/runtime"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -56,7 +55,7 @@ type CLIChatModel struct {
 	stats        string
 }
 
-func New(cfg *Config) (model.ChatModel, error) {
+func New(cfg *Config) (schema.ChatModel, error) {
 	if cfg == nil {
 		return nil, fmt.Errorf("cli chat model config is required")
 	}
@@ -73,11 +72,11 @@ func New(cfg *Config) (model.ChatModel, error) {
 
 	provider := normalizeCLIProvider(strings.TrimSpace(cfg.Provider), resolvedCmd)
 	m := &CLIChatModel{
-		provider:   provider,
-		command:    resolvedCmd,
-		model:      strings.TrimSpace(cfg.Model),
-		proxyURL:   strings.TrimSpace(cfg.ProxyURL),
-		debug:      cfg.Debug,
+		provider: provider,
+		command:  resolvedCmd,
+		model:    strings.TrimSpace(cfg.Model),
+		proxyURL: strings.TrimSpace(cfg.ProxyURL),
+		debug:    cfg.Debug,
 	}
 
 	switch provider {
@@ -197,14 +196,14 @@ func (m *CLIChatModel) performHealthCheck() {
 	cmd.Env = applyProxyEnv(os.Environ(), m.proxyURL)
 
 	if m.debug {
-		fmt.Fprintf(os.Stderr, "[CLI Debug] Health check: %s %s\n", cmd.Path, strings.Join(cmd.Args[1:], " "))
+		slog.DebugContext(ctx, "CLI health check", "command", cmd.Path, "args", cmd.Args[1:])
 	}
 
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	runErr := cmd.Run()
-	
+
 	output := strings.TrimSpace(stdout.String())
 	if runErr != nil {
 		runErr = fmt.Errorf("%w: %s", runErr, strings.TrimSpace(stderr.String()))
@@ -214,7 +213,7 @@ func (m *CLIChatModel) performHealthCheck() {
 	defer m.mu.Unlock()
 
 	if runErr != nil {
-		fmt.Printf("[CLI Health Check] %s failed: %v\n", m.command, runErr)
+		slog.WarnContext(ctx, "CLI health check failed", "command", m.command, "error", runErr)
 		m.ready = false
 		m.lastCheckErr = fmt.Errorf("%s health check failed: %w", m.command, runErr)
 		return
@@ -227,10 +226,10 @@ func (m *CLIChatModel) performHealthCheck() {
 	} else {
 		m.stats = output
 	}
-	fmt.Printf("[CLI Health Check] %s succeeded: stats=%s\n", m.command, m.stats)
+	slog.InfoContext(ctx, "CLI health check succeeded", "command", m.command, "stats", m.stats)
 }
 
-func (m *CLIChatModel) Generate(ctx context.Context, input []*schema.Message, _ ...model.Option) (*schema.Message, error) {
+func (m *CLIChatModel) Generate(ctx context.Context, input []*schema.Message, _ ...schema.Option) (*schema.Message, error) {
 	prompt, attachments, err := m.buildCLIPrompt(input)
 	if err != nil {
 		return nil, err
@@ -242,7 +241,7 @@ func (m *CLIChatModel) Generate(ctx context.Context, input []*schema.Message, _ 
 	return schema.AssistantMessage(output, nil), nil
 }
 
-func (m *CLIChatModel) Stream(ctx context.Context, input []*schema.Message, opts ...model.Option) (*schema.StreamReader[*schema.Message], error) {
+func (m *CLIChatModel) Stream(ctx context.Context, input []*schema.Message, opts ...schema.Option) (*schema.StreamReader[*schema.Message], error) {
 	prompt, attachments, err := m.buildCLIPrompt(input)
 	if err != nil {
 		return nil, err
@@ -298,13 +297,9 @@ func (m *CLIChatModel) Stream(ctx context.Context, input []*schema.Message, opts
 		}
 
 		if m.debug {
-			quotedArgs := make([]string, len(cmd.Args))
-			for i, arg := range cmd.Args {
-				quotedArgs[i] = fmt.Sprintf("%q", arg)
-			}
-			fmt.Fprintf(os.Stderr, "[CLI Debug] Stream Invoking: %s\n", strings.Join(quotedArgs, " "))
+			slog.DebugContext(ctx, "CLI stream invoking", "command", m.command, "args", cmd.Args)
 		} else {
-			fmt.Fprintf(os.Stderr, "[CLI] Stream Executing %s...\n", m.command)
+			slog.InfoContext(ctx, "CLI stream executing", "command", m.command)
 		}
 
 		cmd.Stderr = os.Stderr
@@ -432,14 +427,9 @@ func (m *CLIChatModel) invoke(ctx context.Context, prompt string, attachments []
 	}
 
 	if m.debug {
-		// Log arguments with %q to see exactly how they are quoted
-		quotedArgs := make([]string, len(cmd.Args))
-		for i, arg := range cmd.Args {
-			quotedArgs[i] = fmt.Sprintf("%q", arg)
-		}
-		fmt.Fprintf(os.Stderr, "[CLI Debug] Invoking: %s\n", strings.Join(quotedArgs, " "))
+		slog.DebugContext(ctx, "CLI invoking", "command", m.command, "args", cmd.Args)
 	} else {
-		fmt.Fprintf(os.Stderr, "[CLI] Executing %s...\n", m.command)
+		slog.InfoContext(ctx, "CLI executing", "command", m.command)
 	}
 
 	var stdout, stderr bytes.Buffer
@@ -469,8 +459,7 @@ func (m *CLIChatModel) invoke(ctx context.Context, prompt string, attachments []
 	var filteredLines []string
 	for _, line := range lines {
 		if strings.HasPrefix(line, "Warning:") || strings.HasPrefix(line, "Warning ") {
-			slog.Warn("CLI Warning captured in stdout", "warning", line)
-			fmt.Fprintf(os.Stderr, "[CLI Warning] %s\n", line)
+			slog.WarnContext(ctx, "CLI warning captured in stdout", "warning", line)
 			continue
 		}
 		filteredLines = append(filteredLines, line)
@@ -482,7 +471,7 @@ func (m *CLIChatModel) invoke(ctx context.Context, prompt string, attachments []
 		slog.Error("CLI only returned warnings", "output", errMsg)
 		return "", fmt.Errorf("%s CLI only returned warnings: %s", m.command, errMsg)
 	}
-	
+
 	m.mu.Lock()
 	m.ready = true
 	m.lastCheckErr = nil

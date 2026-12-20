@@ -108,18 +108,18 @@ func NewContextCache(capacity int) *ContextCache {
 // ---------------------------------------------------------------------------
 
 // Long-cache keys (30min TTL)
-func keyTier1Global() string                         { return "tier1:global" }
-func keyTier1Skills(name string) string              { return "tier1:skills:" + name }
-func keyTier2Project(dir string) string              { return "tier2:project:" + hashKey(dir) }
-func keySessionMeta(sessionID string) string         { return "sess:meta:" + sessionID }
-func keyTopicMeta(sessionID, topicID string) string  { return "topic:meta:" + sessionID + ":" + topicID }
+func keyTier1Global() string                        { return "tier1:global" }
+func keyTier1Skills(name string) string             { return "tier1:skills:" + name }
+func keyTier2Project(dir string) string             { return "tier2:project:" + hashKey(dir) }
+func keySessionMeta(sessionID string) string        { return "sess:meta:" + sessionID }
+func keyTopicMeta(sessionID, topicID string) string { return "topic:meta:" + sessionID + ":" + topicID }
 
 // Short-cache keys (5min TTL)
-func keyTier3File(absPath string) string             { return "tier3:file:" + hashKey(absPath) }
+func keyTier3File(absPath string) string { return "tier3:file:" + hashKey(absPath) }
 func keySessionToolResult(sessionID, toolName, argHash string) string {
 	return "sess:tool:" + sessionID + ":" + toolName + ":" + hashKey(argHash)
 }
-func keyTopicSTM(sessionID, topicID string) string   { return "topic:stm:" + sessionID + ":" + topicID }
+func keyTopicSTM(sessionID, topicID string) string { return "topic:stm:" + sessionID + ":" + topicID }
 func keyAssemble(sessionID, topicID, agentID, seq string) string {
 	return fmt.Sprintf("ctx:assemble:%s:%s:%s:%s", sessionID, topicID, agentID, seq)
 }

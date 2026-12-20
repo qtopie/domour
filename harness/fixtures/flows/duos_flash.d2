@@ -1,0 +1,48 @@
+vars: {
+  target_device: "Milk-V Duo S (SG2000)"
+  recovery_vid_pid: "3346:1000"
+}
+
+start: "用户触发 Duo S 固件重烧" {
+  shape: person
+  class: trigger
+}
+
+preflight: "固件完整性与烧录工具链检查" {
+  shape: rectangle
+  class: agent
+  model: "deepseek-chat"
+  system_prompt: "检查本地 duos 固件包完整性与系统烧录依赖"
+}
+
+recovery_guide: "Recovery 物理按键引导 Agent" {
+  shape: rectangle
+  class: agent
+  model: "deepseek-chat"
+  system_prompt: "指导用户进行三步盲操：按住Recovery键、插拔Type-C、松开按键；若超时断开则给予重试安抚"
+}
+
+wait_recovery_device: "等待底层程序捕获 Recovery 模式 (3346:1000)" {
+  shape: diamond
+  class: guardrail
+}
+
+flash_firmware: "底层固件确定性烧录流水线" {
+  shape: cylinder
+  class: pipeline
+  pipeline_id: "duos-flasher"
+  task: "flash_sg2000_recovery"
+}
+
+boot_probe: "系统首启与网络准入自探测 Agent" {
+  shape: rectangle
+  class: agent
+  model: "deepseek-chat"
+  system_prompt: "监听系统重启与网络分配，探测 SSH 22 端口与 Duo S 准入状态"
+}
+
+start -> preflight
+preflight -> recovery_guide
+recovery_guide -> wait_recovery_device
+wait_recovery_device -> flash_firmware
+flash_firmware -> boot_probe

@@ -6,19 +6,19 @@ import (
 	"io"
 	"log"
 
-	"github.com/cloudwego/eino/components/model"
 	"github.com/qtopie/domour/ark/acp"
+	"github.com/qtopie/domour/ark/schema"
 	"github.com/qtopie/domour/internal/brain"
 	"github.com/qtopie/domour/internal/engine"
 )
 
 type Server struct {
 	brainNode *brain.DiencephalonNode
-	chatModel model.ChatModel
+	chatModel schema.ChatModel
 	engine    engine.Engine
 }
 
-func NewServer(brainNode *brain.DiencephalonNode, chatModel model.ChatModel, eng engine.Engine) *Server {
+func NewServer(brainNode *brain.DiencephalonNode, chatModel schema.ChatModel, eng engine.Engine) *Server {
 	return &Server{
 		brainNode: brainNode,
 		chatModel: chatModel,

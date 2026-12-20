@@ -9,8 +9,7 @@ import (
 	"testing"
 	"time"
 
-	einomodel "github.com/cloudwego/eino/components/model"
-	"github.com/cloudwego/eino/schema"
+	"github.com/qtopie/domour/ark/schema"
 	"github.com/qtopie/domour/ark/spi/cognition"
 	"github.com/qtopie/domour/internal/bionic/tool"
 	"github.com/qtopie/domour/internal/cognitor/proxy"
@@ -24,7 +23,7 @@ type watchdogMockChatModel struct {
 	respondFunc func(turn int, in []*schema.Message) *schema.Message
 }
 
-func (m *watchdogMockChatModel) Generate(ctx context.Context, in []*schema.Message, opts ...einomodel.Option) (*schema.Message, error) {
+func (m *watchdogMockChatModel) Generate(ctx context.Context, in []*schema.Message, opts ...schema.Option) (*schema.Message, error) {
 	m.mu.Lock()
 	turn := m.turn
 	m.turn++
@@ -34,7 +33,7 @@ func (m *watchdogMockChatModel) Generate(ctx context.Context, in []*schema.Messa
 	return m.respondFunc(turn, in), nil
 }
 
-func (m *watchdogMockChatModel) Stream(ctx context.Context, in []*schema.Message, opts ...einomodel.Option) (*schema.StreamReader[*schema.Message], error) {
+func (m *watchdogMockChatModel) Stream(ctx context.Context, in []*schema.Message, opts ...schema.Option) (*schema.StreamReader[*schema.Message], error) {
 	msg, err := m.Generate(ctx, in, opts...)
 	if err != nil {
 		return nil, err
@@ -48,9 +47,6 @@ func (m *watchdogMockChatModel) Stream(ctx context.Context, in []*schema.Message
 }
 
 func (m *watchdogMockChatModel) BindTools(tools []*schema.ToolInfo) error { return nil }
-func (m *watchdogMockChatModel) WithTools(tools []*schema.ToolInfo) (einomodel.ToolCallingChatModel, error) {
-	return m, nil
-}
 
 type watchdogMockCognitor struct {
 	client *proxy.Client
@@ -70,9 +66,11 @@ type watchdogMockExecutor struct {
 func (e *watchdogMockExecutor) Execute(ctx context.Context, command tool.Command) (tool.Result, error) {
 	return e.fn(ctx, command)
 }
-func (e *watchdogMockExecutor) Veto(ctx context.Context, action string) bool     { return false }
-func (e *watchdogMockExecutor) ListTools(ctx context.Context) ([]tool.ToolInfo, error) { return nil, nil }
-func (e *watchdogMockExecutor) ToolManager() *tool.Manager                       { return nil }
+func (e *watchdogMockExecutor) Veto(ctx context.Context, action string) bool { return false }
+func (e *watchdogMockExecutor) ListTools(ctx context.Context) ([]tool.ToolInfo, error) {
+	return nil, nil
+}
+func (e *watchdogMockExecutor) ToolManager() *tool.Manager { return nil }
 
 func TestLocalOrchestrator_SelfCorrectionBreakerAndCancel(t *testing.T) {
 	// Case 1: Single-tool timeout injects [Cerebellum Watchdog] and lets Brain self-correct to toolB.

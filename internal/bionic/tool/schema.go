@@ -3,7 +3,7 @@ package tool
 import (
 	"strings"
 
-	"github.com/cloudwego/eino/schema"
+	"github.com/qtopie/domour/ark/schema"
 )
 
 // SanitizeToolName maps any tool name to comply with ^[a-zA-Z0-9_-]+$ by replacing invalid characters with underscores.
@@ -19,12 +19,12 @@ func SanitizeToolName(name string) string {
 	return sb.String()
 }
 
-// GetEinoToolSchemas returns Eino schema definitions for all registered tools.
-func GetEinoToolSchemas(tools []ToolInfo) []*schema.ToolInfo {
+// GetToolSchemas returns native schema definitions for all registered tools.
+func GetToolSchemas(tools []ToolInfo) []*schema.ToolInfo {
 	var schemas []*schema.ToolInfo
 	for _, t := range tools {
 		var s *schema.ToolInfo
-		if staticSchema := GetEinoToolSchema(t.Name); staticSchema != nil {
+		if staticSchema := GetToolSchema(t.Name); staticSchema != nil {
 			// Create a copy or rebuild to avoid mutating static schema definition structures
 			s = &schema.ToolInfo{
 				Name:        staticSchema.Name,
@@ -50,8 +50,8 @@ func GetEinoToolSchemas(tools []ToolInfo) []*schema.ToolInfo {
 	return schemas
 }
 
-// GetEinoToolSchema returns a specific tool's Eino schema with detailed parameter info.
-func GetEinoToolSchema(name string) *schema.ToolInfo {
+// GetToolSchema returns a specific tool's native schema with detailed parameter info.
+func GetToolSchema(name string) *schema.ToolInfo {
 	switch name {
 	case "run_command":
 		return &schema.ToolInfo{

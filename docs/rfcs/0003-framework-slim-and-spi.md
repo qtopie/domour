@@ -349,8 +349,8 @@ type Cache[V any] interface {
 - [ ] 验证在没有任何外部数据库/中间件的前提下单机正常启动并响应请求。
 
 ### Phase 3: 外部适配器交接与依赖彻底剥离 (P1 - 瘦身收尾)
-- [ ] 将 Dapr、SurrealDB、Badger、NATS 等适配器移交至 `cosmos-star`（或隔离为独立可选扩展）。
-- [ ] 执行 `go mod tidy` 彻底净化 `go.mod`。
+- [x] 将 Dapr、SurrealDB、Badger、NATS 等适配器从 `domour` 核心剥离（默认改用 `FileStore` / `MemoryStore` 与 `eventbus/local`）。
+- [x] 执行 `go mod tidy` 彻底净化 `go.mod`（已同步移除 Eino、`otter`、`viper`、`nats.go`、`badger/v4` 与 `google.golang.org/genai`）。
 - [ ] 完成全仓库验收与端到端测试。
 
 ### Phase 4: cosmos-star 端到端集成验证 (P2 - 生态对接)

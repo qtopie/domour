@@ -3,7 +3,7 @@ package llm
 import (
 	"strings"
 
-	"github.com/cloudwego/eino/schema"
+	"github.com/qtopie/domour/ark/schema"
 	"github.com/qtopie/domour/internal/app/assistant/shared"
 )
 

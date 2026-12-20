@@ -33,9 +33,9 @@ type CognitorChunk struct {
 
 // Cognitor is the unified abstraction for cognitive LLM execution engines.
 // Both Primary Core and Secondary Core implement this interface:
-// - Primary Core: Handles complex reasoning, multi-step planning, deep thinking, and heavy tool orchestration.
-// - Secondary Core: Handles lightweight tasks, fast reflexive responses, rapid intent/output calibration,
-//   quick error correction, safety guardrail checks, and background tasks (memory synthesis, OCR parsing).
+//   - Primary Core: Handles complex reasoning, multi-step planning, deep thinking, and heavy tool orchestration.
+//   - Secondary Core: Handles lightweight tasks, fast reflexive responses, rapid intent/output calibration,
+//     quick error correction, safety guardrail checks, and background tasks (memory synthesis, OCR parsing).
 type Cognitor interface {
 	Generate(ctx context.Context, req *CognitorRequest) (*CognitorResponse, error)
 	Stream(ctx context.Context, req *CognitorRequest) (<-chan CognitorChunk, error)

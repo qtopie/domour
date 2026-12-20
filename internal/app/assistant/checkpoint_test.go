@@ -9,8 +9,7 @@ import (
 	"testing"
 	"time"
 
-	einomodel "github.com/cloudwego/eino/components/model"
-	"github.com/cloudwego/eino/schema"
+	"github.com/qtopie/domour/ark/schema"
 	"github.com/qtopie/domour/ark/session"
 	"github.com/qtopie/domour/ark/spi/cognition"
 	"github.com/qtopie/domour/internal/app/assistant/shared"
@@ -25,11 +24,11 @@ type cpFakeChatModel struct {
 	model    string
 }
 
-func (f *cpFakeChatModel) Generate(_ context.Context, _ []*schema.Message, _ ...einomodel.Option) (*schema.Message, error) {
+func (f *cpFakeChatModel) Generate(_ context.Context, _ []*schema.Message, _ ...schema.Option) (*schema.Message, error) {
 	return schema.AssistantMessage("checkpoint summary from "+f.provider+"/"+f.model, nil), nil
 }
 
-func (f *cpFakeChatModel) Stream(ctx context.Context, msgs []*schema.Message, opts ...einomodel.Option) (*schema.StreamReader[*schema.Message], error) {
+func (f *cpFakeChatModel) Stream(ctx context.Context, msgs []*schema.Message, opts ...schema.Option) (*schema.StreamReader[*schema.Message], error) {
 	msg, err := f.Generate(ctx, msgs, opts...)
 	if err != nil {
 		return nil, err
@@ -54,9 +53,9 @@ type cpFakeExecutor struct{}
 func (cpFakeExecutor) Execute(_ context.Context, _ tool.Command) (tool.Result, error) {
 	return tool.Result{}, nil
 }
-func (cpFakeExecutor) Veto(_ context.Context, _ string) bool           { return false }
+func (cpFakeExecutor) Veto(_ context.Context, _ string) bool                { return false }
 func (cpFakeExecutor) ListTools(_ context.Context) ([]tool.ToolInfo, error) { return nil, nil }
-func (cpFakeExecutor) ToolManager() *tool.Manager                             { return nil }
+func (cpFakeExecutor) ToolManager() *tool.Manager                           { return nil }
 
 // [SPEC-DOMOUR-COG-009] Autopilot triggers Checkpoint & Reset at threshold, writes JSON artifact,
 // resets history to concise summary, preserves Session.Workspace and stickiness, and returns Status="checkpointed".

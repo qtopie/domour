@@ -144,7 +144,7 @@ Agent 的上下文与经验管理。
 
 ### 7.9 基础设施 (Infrastructure)
 底层的支撑组件，为上述模块提供物理存储。
-* **数据库 (DB)**：默认内置轻量级数据库（SQLite 适用于嵌入式/边缘计算，BadgerDB 适用于桌面端），存储 Session、配置和任务元数据。
+* **数据库 (DB)**：Standalone 默认内置纯标准库原子 JSON 文件存储（`FileStore`）或内存存储（`MemoryStore`），宿主（如 `cosmos-star`）可注入 SQLite 等实现存储 Session、配置和任务元数据。
 * **缓存 (Cache)**：提供多级缓存（L1 内存缓存 / L2 磁盘缓存），用于缓存高频提示词或重复查询的结果。
 * **文件存储 (Storage)**：管理 Agent 执行过程中的产物（Artifacts），如生成的文档、日志、图片等。
 

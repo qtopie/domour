@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/qtopie/domour/internal/infra/db"
 	"github.com/qtopie/domour/ark/session"
+	"github.com/qtopie/domour/internal/infra/db"
 )
 
 func TestQuerySessions_MemoryAndFilter(t *testing.T) {

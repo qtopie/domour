@@ -17,7 +17,7 @@
 ### `SPEC-TOOL-CMD-001` — `run_command` Schema 与 `stdin` 支持
 - `internal/bionic/tool/tools.go:NewShellTool`:
   - 若 `command.Input["stdin"]` 为非空字符串，将其写入 `CLIInvocation.Stdin`。
-- `internal/bionic/tool/eino.go:GetEinoToolSchema("run_command")`:
+- `internal/bionic/tool/schema.go:GetToolSchema("run_command")`:
   - 在原有 `command`、`dir` 基础上新增暴露：
     - `timeout` (`schema.Number`, 可选)：命令执行超时秒数（对应 `parseCommandTimeoutSeconds`）。
     - `stdin` (`schema.String`, 可选)：传递给命令标准输入的文本内容。
@@ -39,7 +39,7 @@
 ## 3. Acceptance Criteria (BDD)
 
 ### Scenario 1: `SPEC-TOOL-CMD-001` — `run_command` Schema 暴露 `timeout` 与 `stdin` 并可正常执行
-- **Given** 调用 `GetEinoToolSchema("run_command")` 获取工具 Schema
+- **Given** 调用 `GetToolSchema("run_command")` 获取工具 Schema
 - **When** 检查参数列表，并通过 `run_command` 传入 `stdin` 与 `timeout` 执行命令
 - **Then** Schema 包含 `command`、`dir`、`timeout`、`stdin`；命令能读取 `stdin` 内容，且超时时触发 `WatchdogTimeoutError`
 - **Mapped Test:** `internal/bionic/tool/tools_test.go:TestRunCommand_SchemaAndStdin`

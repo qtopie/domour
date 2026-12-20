@@ -3,8 +3,7 @@ package provider
 import (
 	"context"
 
-	"github.com/cloudwego/eino/components/model"
-	"github.com/cloudwego/eino/schema"
+	"github.com/qtopie/domour/ark/schema"
 )
 
 // APIConfig holds the configuration for an API-based LLM connection.
@@ -25,11 +24,11 @@ type APIProvider interface {
 	// ModelName returns the model name being used
 	ModelName() string
 
-	// Underlay returns Eino's standard ChatModel interface representing this API model.
-	Underlay() model.ChatModel
+	// Underlay returns the underlying ChatModel interface representing this API model.
+	Underlay() schema.ChatModel
 
 	// GenerateMessage invokes the API model to generate a message response.
-	GenerateMessage(ctx context.Context, messages []*schema.Message, opts ...model.Option) (*schema.Message, error)
+	GenerateMessage(ctx context.Context, messages []*schema.Message, opts ...schema.Option) (*schema.Message, error)
 
 	// IsReady checks if the API service is ready and reachable.
 	IsReady(ctx context.Context) (bool, error)

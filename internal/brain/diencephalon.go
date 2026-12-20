@@ -101,16 +101,16 @@ func WithRateLimit(rpm int) TopicShiftOption {
 
 func NewDiencephalonNode(opts ...TopicShiftOption) *DiencephalonNode {
 	d := &DiencephalonNode{
-		RawSensoryIn:  make(chan SensorySignal, 100),
-		SensoryRelay:  make(chan SensorySignal, 100),
-		SemanticOut:   make(chan SensorySignal, 20),
-		TactileOut:    make(chan SensorySignal, 50),
-		CommandIn:     make(chan CognitiveResult, 10),
-		CommandOut:    make(chan CognitiveResult, 10),
-		CorrectionIn:  make(chan CognitiveResult, 10),
-		CorrectionOut: make(chan CognitiveResult, 10),
-		ResponseIn:    make(chan MotorFeedback, 20),
-		ResponseOut:   make(chan MotorFeedback, 20),
+		RawSensoryIn:      make(chan SensorySignal, 100),
+		SensoryRelay:      make(chan SensorySignal, 100),
+		SemanticOut:       make(chan SensorySignal, 20),
+		TactileOut:        make(chan SensorySignal, 50),
+		CommandIn:         make(chan CognitiveResult, 10),
+		CommandOut:        make(chan CognitiveResult, 10),
+		CorrectionIn:      make(chan CognitiveResult, 10),
+		CorrectionOut:     make(chan CognitiveResult, 10),
+		ResponseIn:        make(chan MotorFeedback, 20),
+		ResponseOut:       make(chan MotorFeedback, 20),
 		sessions:          make(map[string]*State),
 		responseListeners: make(map[string]chan<- MotorFeedback),
 

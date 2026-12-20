@@ -1,6 +1,8 @@
 package cache
 
 import (
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 )
@@ -98,4 +100,73 @@ func TestCacheZeroCapacity(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for zero capacity")
 	}
+	if _, err := NewCache[string, string](10, 0); err == nil {
+		t.Fatal("expected error for zero ttl")
+	}
+}
+
+func TestCacheTTLExpiration(t *testing.T) {
+	c, err := NewCache[string, string](10, 25*time.Millisecond)
+	if err != nil {
+		t.Fatalf("NewCache() error = %v", err)
+	}
+
+	c.Set("k1", "v1")
+	if v, ok := c.Get("k1"); !ok || v != "v1" {
+		t.Fatalf("expected immediate hit, got (%q, %v)", v, ok)
+	}
+
+	time.Sleep(40 * time.Millisecond)
+	if _, ok := c.Get("k1"); ok {
+		t.Fatal("expected k1 to expire after ttl")
+	}
+}
+
+func TestCacheLRUEviction(t *testing.T) {
+	c, err := NewCache[string, int](2, 10*time.Second)
+	if err != nil {
+		t.Fatalf("NewCache() error = %v", err)
+	}
+
+	c.Set("a", 1)
+	c.Set("b", 2)
+	// Touch "a" so "b" becomes least recently used.
+	if v, ok := c.Get("a"); !ok || v != 1 {
+		t.Fatalf("Get(a) = (%d, %v)", v, ok)
+	}
+	c.Set("c", 3)
+
+	if _, ok := c.Get("b"); ok {
+		t.Fatal("expected least recently used key 'b' to be evicted")
+	}
+	if v, ok := c.Get("a"); !ok || v != 1 {
+		t.Fatalf("expected 'a' to remain, got (%d, %v)", v, ok)
+	}
+	if v, ok := c.Get("c"); !ok || v != 3 {
+		t.Fatalf("expected 'c' to remain, got (%d, %v)", v, ok)
+	}
+}
+
+func TestCacheConcurrentAccess(t *testing.T) {
+	c, err := NewCache[string, int](32, time.Second)
+	if err != nil {
+		t.Fatalf("NewCache() error = %v", err)
+	}
+
+	var wg sync.WaitGroup
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for i := 0; i < 100; i++ {
+				key := fmt.Sprintf("k-%d", (id*10+i)%40)
+				c.Set(key, i)
+				_, _ = c.Get(key)
+				if i%10 == 0 {
+					c.Delete(key)
+				}
+			}
+		}(g)
+	}
+	wg.Wait()
 }

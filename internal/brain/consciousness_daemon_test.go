@@ -27,7 +27,7 @@ type mockReflex struct {
 	calls    int
 }
 
-func (r *mockReflex) Name() string                       { return r.name }
+func (r *mockReflex) Name() string                              { return r.name }
 func (r *mockReflex) CanHandle(a cognition.SensoryAnomaly) bool { return r.can(a) }
 func (r *mockReflex) Handle(ctx context.Context, a cognition.SensoryAnomaly) (*cognition.ReflexOutcome, error) {
 	r.calls++

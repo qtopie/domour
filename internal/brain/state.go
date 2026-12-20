@@ -23,15 +23,15 @@ type TaskStep struct {
 
 // State represents the global context dashboard of the brain
 type State struct {
-	SessionID    string
-	TopicID      string // Topic-scoped conversation ID, set by TopicDetector (e.g. "sess_abc:1")
-	CurrentTopic string // Human-readable topic label (top-3 weighted terms)
-	GlobalGoal   string
-	Complexity   int // Score from 1-10
-	Steps        []*TaskStep
-	CurrentStepID  string
-	UserFeedback   string     // Stores new instructions from the user during execution
-	Mode           SystemMode // Current system operating mode
+	SessionID     string
+	TopicID       string // Topic-scoped conversation ID, set by TopicDetector (e.g. "sess_abc:1")
+	CurrentTopic  string // Human-readable topic label (top-3 weighted terms)
+	GlobalGoal    string
+	Complexity    int // Score from 1-10
+	Steps         []*TaskStep
+	CurrentStepID string
+	UserFeedback  string     // Stores new instructions from the user during execution
+	Mode          SystemMode // Current system operating mode
 
 	ReasonerState map[string]interface{}
 	History       []Event

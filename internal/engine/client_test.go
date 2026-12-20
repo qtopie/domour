@@ -8,8 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	einomodel "github.com/cloudwego/eino/components/model"
-	"github.com/cloudwego/eino/schema"
+	"github.com/qtopie/domour/ark/schema"
 	"github.com/qtopie/domour/internal/cognitor/proxy"
 	appconfig "github.com/qtopie/domour/internal/config"
 )
@@ -240,11 +239,11 @@ type bindTrackingChatModel struct {
 	tools []*schema.ToolInfo
 }
 
-func (m *bindTrackingChatModel) Generate(context.Context, []*schema.Message, ...einomodel.Option) (*schema.Message, error) {
+func (m *bindTrackingChatModel) Generate(context.Context, []*schema.Message, ...schema.Option) (*schema.Message, error) {
 	return &schema.Message{Role: schema.Assistant, Content: "ok"}, nil
 }
 
-func (m *bindTrackingChatModel) Stream(context.Context, []*schema.Message, ...einomodel.Option) (*schema.StreamReader[*schema.Message], error) {
+func (m *bindTrackingChatModel) Stream(context.Context, []*schema.Message, ...schema.Option) (*schema.StreamReader[*schema.Message], error) {
 	return nil, nil
 }
 
@@ -256,7 +255,7 @@ func (m *bindTrackingChatModel) BindTools(tools []*schema.ToolInfo) error {
 // [SPEC-AUTOFB-006] Concurrent GetClientWithOverride + BindTools must return isolated clients with zero data races.
 func TestGetClientWithOverride_ConcurrentBindToolsNoRace(t *testing.T) {
 	const providerName = "test-concurrent-bindtools"
-	proxy.RegisterProvider(providerName, proxy.ProviderMetadata{Type: "api"}, func(ctx context.Context, cfg proxy.Config) (einomodel.ChatModel, error) {
+	proxy.RegisterProvider(providerName, proxy.ProviderMetadata{Type: "api"}, func(ctx context.Context, cfg proxy.Config) (schema.ChatModel, error) {
 		return &bindTrackingChatModel{}, nil
 	})
 	proxy.SetProviderHealth(providerName, true, nil)

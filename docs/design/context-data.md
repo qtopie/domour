@@ -209,7 +209,7 @@ STM 环状缓冲区维护了一个**带保护区的滑动窗口**：
 输入: 更新后的 Working Buffer
 动作: 
   ├── session.Manager.SaveSession → SurrealDB (Upsert + L1/L2 缓存)
-  │     ├── 三层: L1 (Otter进程内) → L2 (SurrealDB缓存表, 24h TTL) → DB (SurrealDB会话表)
+  │     ├── 三层: L1 (标准库 LRU+TTL 进程内) → L2 (宿主可选) → DB (宿主持久化)
   │     └── RecordID 处理连字符 (models.NewRecordID)
   ├── EvictToLTM: 压缩可压缩区域中最旧的节点→转入 LTM（stub）
   └── 更新会话元数据（轮次计数、Token 累计用量）
@@ -217,7 +217,7 @@ STM 环状缓冲区维护了一个**带保护区的滑动窗口**：
 ```
 
 - Core 模式: SurrealDB 持久化，重启恢复
-- Standalone 模式: MemoryStore（进程内）或 BadgerStore（磁盘文件）
+- Standalone 模式: MemoryStore（进程内）或 FileStore（原子 JSON 文件）
 - 所有模式均支持从 L1 → L2 → DB 三级回退恢复
 
 ---

@@ -43,18 +43,18 @@ type TaskStep struct {
 
 // State represents the global context dashboard of the governor / brain
 type State struct {
-	SessionID     string                 `json:"session_id,omitempty"`
-	TopicID       string                 `json:"topic_id,omitempty"`
-	CurrentTopic  string                 `json:"current_topic,omitempty"`
-	GlobalGoal    string                 `json:"global_goal,omitempty"`
-	Complexity    int                    `json:"complexity,omitempty"`
-	Steps         []*TaskStep            `json:"steps,omitempty"`
-	CurrentStepID string                 `json:"current_step_id,omitempty"`
-	UserFeedback  string                 `json:"user_feedback,omitempty"`
-	Mode          SystemMode             `json:"mode,omitempty"`
-	ActiveEngine  string                 `json:"active_engine,omitempty"`
-	ToolCallCount int                    `json:"tool_call_count,omitempty"`
-	MaxToolCalls  int                    `json:"max_tool_calls,omitempty"`
+	SessionID     string      `json:"session_id,omitempty"`
+	TopicID       string      `json:"topic_id,omitempty"`
+	CurrentTopic  string      `json:"current_topic,omitempty"`
+	GlobalGoal    string      `json:"global_goal,omitempty"`
+	Complexity    int         `json:"complexity,omitempty"`
+	Steps         []*TaskStep `json:"steps,omitempty"`
+	CurrentStepID string      `json:"current_step_id,omitempty"`
+	UserFeedback  string      `json:"user_feedback,omitempty"`
+	Mode          SystemMode  `json:"mode,omitempty"`
+	ActiveEngine  string      `json:"active_engine,omitempty"`
+	ToolCallCount int         `json:"tool_call_count,omitempty"`
+	MaxToolCalls  int         `json:"max_tool_calls,omitempty"`
 }
 
 // Governor represents the high-level governance center of Domour.
@@ -136,4 +136,3 @@ func (g *governor) SetGlobalGoal(ctx context.Context, goal string) error {
 	g.state.GlobalGoal = goal
 	return nil
 }
-

@@ -90,14 +90,14 @@ type HookRequest struct {
 
 // LaunchOptions 启动 Agent 进程的参数配置
 type LaunchOptions struct {
-	Command                     string            `json:"command,omitempty"`
-	Workspace                   string            `json:"workspace"`
-	SessionID                   string            `json:"session_id,omitempty"`
-	DangerouslySkipPermissions  bool              `json:"dangerously_skip_permissions"`
-	Env                         map[string]string `json:"env,omitempty"`
-	ExtraArgs                   []string          `json:"extra_args,omitempty"`
-	UseVProxy                   bool              `json:"use_vproxy,omitempty"`
-	VProxyBin                   string            `json:"vproxy_bin,omitempty"`
+	Command                    string            `json:"command,omitempty"`
+	Workspace                  string            `json:"workspace"`
+	SessionID                  string            `json:"session_id,omitempty"`
+	DangerouslySkipPermissions bool              `json:"dangerously_skip_permissions"`
+	Env                        map[string]string `json:"env,omitempty"`
+	ExtraArgs                  []string          `json:"extra_args,omitempty"`
+	UseVProxy                  bool              `json:"use_vproxy,omitempty"`
+	VProxyBin                  string            `json:"vproxy_bin,omitempty"`
 }
 
 // SpawnRequest 统一拉起新任务的请求结构
@@ -158,4 +158,3 @@ type Supervisor interface {
 	Registry() *Registry
 	Controller() *Controller
 }
-

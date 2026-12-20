@@ -58,7 +58,7 @@
   4. 每条记录标注类型（`[dir]` / `[file]`）、相对路径与文件大小（文件）。
 
 ### `SPEC-TOOL-FS-005` — Schema 绑定与默认注册
-- 在 `internal/bionic/tool/eino.go:GetEinoToolSchema` 中为 `read_file`、`write_file`、`list_dir` 注册完整参数 Schema。
+- 在 `internal/bionic/tool/schema.go:GetToolSchema` 中为 `read_file`、`write_file`、`list_dir` 注册完整参数 Schema。
 - 在 `internal/bionic/tool/tools.go:NewDefaultManager` 中默认注册上述 3 个工具，并在 `TestNewDefaultManager_CanonicalToolNames` 中纳入校验。
 
 ---

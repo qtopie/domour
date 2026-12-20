@@ -87,7 +87,7 @@ func (m *Manager) GetSession(ctx context.Context, id string) (Session, error) {
 
 	// Convert result to Session
 	bytes, _ := json.Marshal(res)
-	
+
 	// If query returns a SurrealDB query result wrapper, try to unmarshal that first
 	var queryResults []struct {
 		Result []Session `json:"result"`
@@ -160,19 +160,19 @@ func (m *Manager) ListSessions(ctx context.Context) ([]Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	
+
 	var queryResults []struct {
 		Result []Session `json:"result"`
 	}
 	if err := json.Unmarshal(bytes, &queryResults); err == nil && len(queryResults) > 0 {
 		return queryResults[0].Result, nil
 	}
-	
+
 	var sessions []Session
 	if err := json.Unmarshal(bytes, &sessions); err == nil {
 		return sessions, nil
 	}
-	
+
 	return nil, fmt.Errorf("failed to unmarshal sessions")
 }
 

@@ -30,10 +30,10 @@ type JSONRPCRequest struct {
 
 // JSONRPCResponse 标准 JSON-RPC 2.0 响应
 type JSONRPCResponse struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      interface{}     `json:"id"`
-	Result  interface{}     `json:"result,omitempty"`
-	Error   *JSONRPCError   `json:"error,omitempty"`
+	JSONRPC string        `json:"jsonrpc"`
+	ID      interface{}   `json:"id"`
+	Result  interface{}   `json:"result,omitempty"`
+	Error   *JSONRPCError `json:"error,omitempty"`
 }
 
 // JSONRPCError 标准 JSON-RPC 2.0 错误
@@ -45,17 +45,17 @@ type JSONRPCError struct {
 
 // CodexEvent 表示 codex exec --json 输出的单行事件
 type CodexEvent struct {
-	Type        string                 `json:"type,omitempty"`
-	ThreadID    string                 `json:"thread_id,omitempty"`
-	Method      string                 `json:"method,omitempty"`
-	Role        string                 `json:"role,omitempty"`
-	Content     string                 `json:"content,omitempty"`
-	Message     string                 `json:"message,omitempty"`
-	Name        string                 `json:"name,omitempty"`
-	Arguments   map[string]interface{} `json:"arguments,omitempty"`
-	Output      string                 `json:"output,omitempty"`
-	TurnID      string                 `json:"turn_id,omitempty"`
-	TokensUsed  int                    `json:"tokens_used,omitempty"`
-	Params      map[string]interface{} `json:"params,omitempty"`
-	Item        map[string]interface{} `json:"item,omitempty"`
+	Type       string                 `json:"type,omitempty"`
+	ThreadID   string                 `json:"thread_id,omitempty"`
+	Method     string                 `json:"method,omitempty"`
+	Role       string                 `json:"role,omitempty"`
+	Content    string                 `json:"content,omitempty"`
+	Message    string                 `json:"message,omitempty"`
+	Name       string                 `json:"name,omitempty"`
+	Arguments  map[string]interface{} `json:"arguments,omitempty"`
+	Output     string                 `json:"output,omitempty"`
+	TurnID     string                 `json:"turn_id,omitempty"`
+	TokensUsed int                    `json:"tokens_used,omitempty"`
+	Params     map[string]interface{} `json:"params,omitempty"`
+	Item       map[string]interface{} `json:"item,omitempty"`
 }

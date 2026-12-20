@@ -5,12 +5,12 @@ import (
 	"os"
 	"strings"
 
+	"github.com/qtopie/domour/ark/session"
+	"github.com/qtopie/domour/ark/telemetry"
 	autopilotpb "github.com/qtopie/domour/gen/assistant/autopilot"
 	chatpb "github.com/qtopie/domour/gen/assistant/chat"
 	copilotpb "github.com/qtopie/domour/gen/assistant/copilot"
 	"github.com/qtopie/domour/internal/app/assistant/shared"
-	"github.com/qtopie/domour/ark/session"
-	"github.com/qtopie/domour/ark/telemetry"
 	providerruntime "github.com/qtopie/domour/internal/infra/llm/runtime"
 	"google.golang.org/grpc/metadata"
 )

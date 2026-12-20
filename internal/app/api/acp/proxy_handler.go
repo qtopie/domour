@@ -5,15 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/cloudwego/eino/components/model"
-	"github.com/cloudwego/eino/schema"
+	"github.com/qtopie/domour/ark/schema"
 )
 
 type proxyHandler struct {
-	chatModel model.ChatModel
+	chatModel schema.ChatModel
 }
 
-func NewProxyHandler(chatModel model.ChatModel) *proxyHandler {
+func NewProxyHandler(chatModel schema.ChatModel) *proxyHandler {
 	return &proxyHandler{chatModel: chatModel}
 }
 
@@ -57,9 +56,9 @@ func (h *proxyHandler) handlePromptGet(ctx context.Context, params []byte) (any,
 		// Last resort fallback
 		prompt = fmt.Sprintf("%v", req.Arguments)
 	}
-	
+
 	msg := schema.UserMessage(prompt)
-	
+
 	resp, err := h.chatModel.Generate(ctx, []*schema.Message{msg})
 	if err != nil {
 		return nil, err

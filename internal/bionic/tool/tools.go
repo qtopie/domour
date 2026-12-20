@@ -17,7 +17,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cloudwego/eino/schema"
+	"github.com/qtopie/domour/ark/schema"
 	"github.com/qtopie/domour/ark/spi/security"
 	publictool "github.com/qtopie/domour/ark/tool"
 	"github.com/qtopie/domour/internal/bionic/skillmgr"
@@ -247,7 +247,7 @@ func NewDefaultManager() (*Manager, error) {
 }
 
 // SyncPublicTools synchronizes any newly registered, updated, or removed public tools from ark/tool into Manager,
-// including parsing their JSON Schema parameters into Eino ParamsOneOf.
+// including parsing their JSON Schema parameters into schema.ParamsOneOf.
 func (m *Manager) SyncPublicTools() {
 	pubList := publictool.List()
 	seenPublic := make(map[string]bool, len(pubList))
@@ -305,7 +305,7 @@ func (m *Manager) SyncPublicTools() {
 		if strings.TrimSpace(t.Parameters) != "" {
 			var schemaMap map[string]interface{}
 			if err := json.Unmarshal([]byte(t.Parameters), &schemaMap); err == nil {
-				spec.Params = ConvertJSONSchemaToEinoParams(schemaMap)
+				spec.Params = ConvertJSONSchemaToParams(schemaMap)
 			}
 		}
 		if err := m.Register(spec); err != nil {

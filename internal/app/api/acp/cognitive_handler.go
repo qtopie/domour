@@ -18,9 +18,9 @@ type cognitiveHandler struct {
 }
 
 type acpStreamEventParams struct {
-	SessionID     string                   `json:"sessionId"`
-	Type          string                   `json:"type"`
-	Content       string                   `json:"content,omitempty"`
+	SessionID     string                  `json:"sessionId"`
+	Type          string                  `json:"type"`
+	Content       string                  `json:"content,omitempty"`
 	Thinking      *acpThinkingDetail      `json:"thinking,omitempty"`
 	Collaboration *acpCollaborationDetail `json:"collaboration,omitempty"`
 	ToolCall      *acpToolCallDetail      `json:"tool_call,omitempty"`

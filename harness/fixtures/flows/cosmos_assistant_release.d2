@@ -1,0 +1,46 @@
+# Cosmos-Assistant Multi-Platform Build & Release Runbook
+# Combines star.flow AI release notes + parallel Windows/macOS/Linux cluster builds + human approval gate.
+
+vars: {
+  version: "0.8.0"
+  max_loop_count: 2
+}
+
+prepare_notes: "AI 生成版本发布说明" {
+  class: agent
+  prompt: "请为 Domour Copilot {{vars.version}} 生成简洁的中英文 Release Notes 摘要。"
+}
+
+build_windows: "Windows 构建节点 (tag:os=windows)" {
+  class: exec
+  script: "echo dispatch to cosmos_node tag:os=windows -> task windows:build"
+}
+
+build_macos: "macOS 构建节点 (tag:os=darwin)" {
+  class: exec
+  script: "echo dispatch to cosmos_node tag:os=darwin -> task darwin:build && task dmg"
+}
+
+build_linux: "Linux 构建节点 (tag:os=linux)" {
+  class: exec
+  script: "echo dispatch to cosmos_node tag:os=linux -> task linux:build"
+}
+
+release_gate: "人工发布门禁 (校验三端制品)" {
+  shape: diamond
+  class: guardrail
+}
+
+publish_release: "发布制品至统一存储与 Release" {
+  class: pipeline
+  pipeline_id: "cosmos-assistant-release"
+  task: "publish"
+}
+
+prepare_notes -> build_windows
+prepare_notes -> build_macos
+prepare_notes -> build_linux
+build_windows -> release_gate
+build_macos -> release_gate
+build_linux -> release_gate
+release_gate -> publish_release

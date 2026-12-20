@@ -33,9 +33,9 @@
 - 执行计划生成
 - 结果汇总与协同输出
 
-**架构原则：Eino Inside, Dapr Outside**
-- **Eino (微观思维)**: 作为 Domour 的核心逻辑引擎，负责具体的推理图 (Graph)、反思循环和工具路由。它代表了 Agent 的“智商”。
-- **Dapr Agents (宏观外壳)**: 作为可选的托管与协同框架，负责分布式状态持久化 (Durable Workflow) 和跨节点事件总线。它代表了 Agent 的“体质”。
+**架构原则：Native `ark/schema` + `LocalOrchestrator` Inside, Optional Distributed Host Outside**
+- **原生内核 (Domour Runtime)**: 基于零依赖 `ark/schema` 与自研 `LocalOrchestrator` 负责推理循环、工具路由与消息契约（已移除对 Eino SDK 的依赖）。
+- **分布式外壳 (可选宿主如 `cosmos-star`)**: 负责分布式状态持久化 (Durable Workflow) 和跨节点事件总线。
 
 建议把 Domour 看成 **agent orchestrator**，而不是所有能力都内聚在一个模型里。
 
@@ -65,8 +65,8 @@
 但在设计上必须明确：**它是增强层，不是当前单机版 agent 的启动前提。**
 
 在没有 Dapr 运行时的场景下（如在资源受限的嵌入式设备或完全离线的边缘节点上运行时），框架会自动退化与降级：
-- **存储**：从 Dapr State Store 降级为本地内存存储 (`MemoryStore`) 或轻量级嵌入式 KV 存储（如 `BadgerDB`）。
-- **通信**：从 Dapr Pub/Sub 降级为本地进程内的 Go Channels 或局域网内的轻量级 NATS 消息队列。
+- **存储**：从分布式 State Store 降级为本地内存存储 (`MemoryStore`) 或纯标准库原子 JSON 文件存储 (`FileStore`)。
+- **通信**：从分布式 Pub/Sub 降级为本地进程内的 Go Channels (`eventbus/local`)。
 - **编排**：由基于 Dapr Workflow 的分布式持久化执行，降级为进程内直接基于 Go Ticker/Channels 的高频战术小脑循环 (`CerebellumNode`)。
 
 这不仅保障了协议的向后兼容，还消除了 Dapr Sidecar 的网络和资源开销，提供极低的时延和 100% 的离线自治能力。

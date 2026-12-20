@@ -3,13 +3,13 @@
 This document details the design for providing unified MCP tool support in Domour, bridging local environments and distributed Dapr agent networks.
 
 ## 1. Background & Motivation
-Model Context Protocol (MCP) is an open standard that enables LLM applications (agents) to connect to external data sources and tools. Both local agent runtimes (like Eino-based execution loops) and distributed agent runtimes (like Dapr Agents) need a unified way to register, discover, and invoke MCP tools.
+Model Context Protocol (MCP) is an open standard that enables LLM applications (agents) to connect to external data sources and tools. Both local agent runtimes (like Domour's `LocalOrchestrator` execution loops) and distributed agent runtimes (like Dapr Agents) need a unified way to register, discover, and invoke MCP tools.
 
 To support this in Domour, we introduce:
 1. A unified API abstraction for MCP clients.
 2. A **Local Stdio Client** to interact with local MCP servers running as subprocesses.
 3. A **Dapr Client** to route MCP requests to remote nodes managed by Dapr.
-4. Framework integration mapping MCP tool specs and schemas to Eino schemas, enabling seamless tool calling.
+4. Native schema integration mapping MCP tool specs and JSON Schemas losslessly into `ark/schema` (`ParamsOneOf`), enabling seamless tool calling.
 
 ---
 
@@ -124,9 +124,8 @@ The `tool.Manager` in `internal/bionic/tool/` will register configured MCP serve
    - Register each tool in the `tool.Manager` using `NewMCPTool`.
 3. When the LLM requests a tool call, the manager invokes the client's `CallTool` method.
 
-### Mapping Schema to Eino
-During intent discovery and planning, MCP tool definitions (JSON Schema) must be transformed into Eino's `schema.ToolInfo` representation.
-We will dynamically build Eino tool schemas from the `InputSchema` metadata maps returned by `ListTools`.
+### Mapping Schema to `ark/schema`
+During intent discovery and planning, MCP tool definitions (JSON Schema) are wrapped losslessly into Domour's native `schema.ToolInfo` / `schema.NewParamsOneOfByJSONSchema` representation.
 
 ---
 

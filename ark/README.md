@@ -15,6 +15,16 @@
 - **看板状态**：提供对 `brain.State` 的全局读写能力，包括任务进度、复杂度分析与用户指令反馈。
 - **目标管理**：设定与更新智能体的全局目标 (Global Goal)。
 
+### [ark/schema](./schema)
+**用途**：**原生领域契约 (Native Schema & Model Contract)**
+零第三方依赖的通用消息、工具 Schema、无泄漏泛型流与无状态 `ChatModel` 接口定义（替代原 `eino/schema` 与 `eino/components/model`）。
+
+### [ark/flow](./flow)
+**用途**：**声明式图编排、人机共编与并发 AI 动态编排引擎 (Graph Workflow Engine)**
+- `ark/flow`：Code-First / 声明式有向图模型、同层 Wave 并发调度器（`WithMaxConcurrency`、条件分支、受控循环、每 `runID` 并发锁、`guardrail` 挂起/`RewindTo`）、挂起/运行中统一动态改图（`PatchGraph` / `AttachGraphPatch` / `GraphVersion` / `EventGraphPatched`）、轮次尝试历史（`NodeAttempt` / `History`）、结构化人机交互契约（`InteractionSpec` + `EventInteraction`）、边级路径追踪（`EventEdgeTaken` + `EdgeTraces`）、Agent 流式增量输出（`EventNodeChunk`）、带环形回放的 `EventEmitter`、`ActionDescriptor` 能力目录、`PlanPolicy` 策略校验与自动加锁、`Synthesizer` AI 动态合成与自修复闭环、`MemoryStore` / 原子 JSON `FileStore`。
+- `ark/flow/d2`：纯 Go D2 工作流语法双向解析（`Parse` / `Render`）与 SHA-256 指纹计算。
+- `ark/flow/d2svg`：基于外部 `d2` CLI 或纯 Go 分层降级渲染（`BuildFallbackSelfDescribingSVG` / `CompileOrFallbackSVG`）生成带节点/边属性与状态样式的自描述 SVG 及指纹校验。
+
 ### [ark/telemetry](./telemetry/telemetry.go)
 **用途**：**可观测性中心 (Telemetry & Observability)**
 负责配置系统的监控与追踪能力。

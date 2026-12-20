@@ -4,17 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"os"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/cloudwego/eino/components/model"
-	"github.com/cloudwego/eino/schema"
+	"github.com/qtopie/domour/ark/schema"
 	appconfig "github.com/qtopie/domour/internal/config"
-	brainllm "github.com/qtopie/domour/internal/infra/llm"
 	"github.com/qtopie/domour/internal/infra/discovery"
+	brainllm "github.com/qtopie/domour/internal/infra/llm"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
@@ -34,7 +33,6 @@ type Response struct {
 	Provider string
 	Model    string
 }
-
 
 type TrustLevel string
 
@@ -59,7 +57,7 @@ type ProviderMetadata struct {
 	Tags         map[string]string // custom tags
 }
 
-type ProviderFactory func(ctx context.Context, cfg Config) (model.ChatModel, error)
+type ProviderFactory func(ctx context.Context, cfg Config) (schema.ChatModel, error)
 
 type RegistryEntry struct {
 	Metadata ProviderMetadata
@@ -79,8 +77,8 @@ var (
 	statusMu sync.RWMutex
 	statuses = make(map[string]ProviderStatus)
 
-	meter                = otel.Meter("github.com/qtopie/domour/internal/cognitor/proxy")
-	providerHealthGauge, _ = meter.Int64Gauge("domour.provider.health", metric.WithDescription("Health status of the provider (1 for healthy, 0 for unhealthy)"))
+	meter                   = otel.Meter("github.com/qtopie/domour/internal/cognitor/proxy")
+	providerHealthGauge, _  = meter.Int64Gauge("domour.provider.health", metric.WithDescription("Health status of the provider (1 for healthy, 0 for unhealthy)"))
 	providerCheckCounter, _ = meter.Int64Counter("domour.provider.check_total", metric.WithDescription("Total number of provider health checks"))
 	providerLatencyHist, _  = meter.Float64Histogram("domour.provider.check_latency", metric.WithDescription("Latency of provider health checks in seconds"))
 )
@@ -164,13 +162,13 @@ func CheckAllProviders(ctx context.Context) {
 		// Also allow environment variable fallbacks for the healthcheck
 		if apiKey == "" {
 			apiKey = firstNonEmpty(
-				strings.TrimSpace(osEnv("DOMOUR_" + strings.ToUpper(name) + "_API_KEY")),
+				strings.TrimSpace(osEnv("DOMOUR_"+strings.ToUpper(name)+"_API_KEY")),
 				strings.TrimSpace(osEnv("DOMOUR_DEFAULT_API_KEY")),
 			)
 		}
 		if baseURL == "" {
 			baseURL = firstNonEmpty(
-				strings.TrimSpace(osEnv("DOMOUR_" + strings.ToUpper(name) + "_BASE_URL")),
+				strings.TrimSpace(osEnv("DOMOUR_"+strings.ToUpper(name)+"_BASE_URL")),
 				strings.TrimSpace(osEnv("DOMOUR_DEFAULT_BASE_URL")),
 			)
 		}
@@ -248,7 +246,6 @@ func StartHeartbeat(ctx context.Context, interval time.Duration) {
 		}
 	}()
 }
-
 
 // RegisterProvider dynamically registers a new LLM provider with its metadata/tags and factory.
 func RegisterProvider(name string, meta ProviderMetadata, factory ProviderFactory) {
@@ -340,7 +337,7 @@ func init() {
 	})
 }
 
-func defaultLLMFactory(ctx context.Context, cfg Config) (model.ChatModel, error) {
+func defaultLLMFactory(ctx context.Context, cfg Config) (schema.ChatModel, error) {
 	return brainllm.NewChatModel(ctx, &brainllm.Config{
 		Provider: cfg.Provider,
 		APIKey:   cfg.APIKey,
@@ -360,11 +357,11 @@ type Client struct {
 	Trust        TrustLevel
 	Intelligence IntelligenceLevel
 	Tags         map[string]string
-	Chat         model.ChatModel
+	Chat         schema.ChatModel
 }
 
-func NewTestClient(provider, modelName string, chat model.ChatModel) *Client {
-	var wrappedChat model.ChatModel
+func NewTestClient(provider, modelName string, chat schema.ChatModel) *Client {
+	var wrappedChat schema.ChatModel
 	if chat != nil {
 		wrappedChat = &sanitizingChatModel{ChatModel: chat}
 	}
@@ -395,7 +392,7 @@ func New(ctx context.Context, cfg Config) (*Client, error) {
 	entry, exists := registry[pName]
 	registryMu.RUnlock()
 
-	var client model.ChatModel
+	var client schema.ChatModel
 	var err error
 
 	if exists && entry.Factory != nil {
@@ -525,11 +522,19 @@ func IsLocalInferenceProvider(provider string) bool {
 }
 
 func (c *Client) IsReady(ctx context.Context) (bool, error) {
-	// If it's a CLI-based model, use its specialized IsReady check
-	if cliModel, ok := c.Chat.(interface {
-		IsReady(context.Context) (bool, error)
-	}); ok {
-		return cliModel.IsReady(ctx)
+	// Unwrap wrapper layers (e.g. sanitizingChatModel) to inspect underlying readiness checks.
+	var target any = c.Chat
+	for target != nil {
+		if cliModel, ok := target.(interface {
+			IsReady(context.Context) (bool, error)
+		}); ok {
+			return cliModel.IsReady(ctx)
+		}
+		unwrapper, ok := target.(interface{ Unwrap() schema.ChatModel })
+		if !ok {
+			break
+		}
+		target = unwrapper.Unwrap()
 	}
 
 	// For API providers, attempt model discovery as a health check
@@ -559,7 +564,11 @@ func (c *Client) IsReady(ctx context.Context) (bool, error) {
 	// For cloud API providers, model discovery failure must not abort the chat
 	// turn when a configured/default model is already available.
 	if strings.TrimSpace(c.model) != "" {
-		log.Printf("[Proxy] WARN: model discovery failed for provider %s (continuing with configured model %q): %v", c.provider, c.model, err)
+		slog.WarnContext(ctx, "Model discovery failed for provider (continuing with configured model)",
+			"provider", c.provider,
+			"model", c.model,
+			"error", err,
+		)
 		return true, nil
 	}
 
@@ -590,7 +599,10 @@ func (c *Client) GenerateMessage(ctx context.Context, messages []*schema.Message
 		}
 
 		if i == 0 {
-			log.Printf("[Proxy] Retrying LLM call for provider %s due to error: %v", c.provider, err)
+			slog.WarnContext(callCtx, "Retrying LLM call for provider due to error",
+				"provider", c.provider,
+				"error", err,
+			)
 			select {
 			case <-callCtx.Done():
 				// Cancelled or timed out, do not retry
@@ -638,7 +650,13 @@ func (c *Client) GenerateText(ctx context.Context, messages []*schema.Message) (
 }
 
 func (c *Client) BindTools(tools []*schema.ToolInfo) error {
-	return c.Chat.BindTools(tools)
+	if c == nil || c.Chat == nil {
+		return fmt.Errorf("chat model is not initialized")
+	}
+	if binder, ok := c.Chat.(schema.ToolBinder); ok {
+		return binder.BindTools(tools)
+	}
+	return fmt.Errorf("chat model does not support tool binding")
 }
 
 func isCLIProvider(provider string) bool {
@@ -686,15 +704,59 @@ func sanitizeMessages(messages []*schema.Message) {
 }
 
 type sanitizingChatModel struct {
-	model.ChatModel
+	schema.ChatModel
+	mu    sync.RWMutex
+	tools []*schema.ToolInfo
 }
 
-func (m *sanitizingChatModel) Generate(ctx context.Context, in []*schema.Message, opts ...model.Option) (*schema.Message, error) {
-	sanitizeMessages(in)
-	return m.ChatModel.Generate(ctx, in, opts...)
+func (m *sanitizingChatModel) Unwrap() schema.ChatModel {
+	return m.ChatModel
 }
 
-func (m *sanitizingChatModel) Stream(ctx context.Context, in []*schema.Message, opts ...model.Option) (*schema.StreamReader[*schema.Message], error) {
+func (m *sanitizingChatModel) BindTools(tools []*schema.ToolInfo) error {
+	if m.ChatModel == nil {
+		return fmt.Errorf("chat model is nil")
+	}
+	if binder, ok := m.ChatModel.(schema.ToolBinder); ok {
+		if err := binder.BindTools(tools); err != nil {
+			return err
+		}
+	}
+	m.mu.Lock()
+	if len(tools) > 0 {
+		m.tools = append([]*schema.ToolInfo(nil), tools...)
+	} else {
+		m.tools = nil
+	}
+	m.mu.Unlock()
+	return nil
+}
+
+func (m *sanitizingChatModel) withBoundTools(opts []schema.Option) []schema.Option {
+	if schema.ApplyOptions(opts...).ToolsSet {
+		return opts
+	}
+	m.mu.RLock()
+	var copied []*schema.ToolInfo
+	if len(m.tools) > 0 {
+		copied = append([]*schema.ToolInfo(nil), m.tools...)
+	}
+	m.mu.RUnlock()
+	if len(copied) == 0 {
+		return opts
+	}
+	merged := make([]schema.Option, 0, len(opts)+1)
+	merged = append(merged, schema.WithTools(copied))
+	merged = append(merged, opts...)
+	return merged
+}
+
+func (m *sanitizingChatModel) Generate(ctx context.Context, in []*schema.Message, opts ...schema.Option) (*schema.Message, error) {
 	sanitizeMessages(in)
-	return m.ChatModel.Stream(ctx, in, opts...)
+	return m.ChatModel.Generate(ctx, in, m.withBoundTools(opts)...)
+}
+
+func (m *sanitizingChatModel) Stream(ctx context.Context, in []*schema.Message, opts ...schema.Option) (*schema.StreamReader[*schema.Message], error) {
+	sanitizeMessages(in)
+	return m.ChatModel.Stream(ctx, in, m.withBoundTools(opts)...)
 }

@@ -9,12 +9,12 @@ import (
 
 func main() {
 	prompt := "Why is the sky blue?"
-	
+
 	// My buggy code added literal quotes
 	buggyPrompt := fmt.Sprintf("\"%s\"", prompt)
-	
+
 	fmt.Printf("Testing with buggy prompt: %s\n", buggyPrompt)
-	
+
 	cmd := exec.Command("echo", buggyPrompt)
 	out, _ := cmd.CombinedOutput()
 	fmt.Printf("Echo output (buggy): %s", string(out))

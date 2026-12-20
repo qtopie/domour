@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/cloudwego/eino/schema"
+	"github.com/qtopie/domour/ark/schema"
 	"github.com/qtopie/domour/ark/spi/capability"
 )
 
@@ -53,11 +53,11 @@ type localTask struct {
 
 // LocalTaskManager is the default in-process TaskManager implementation.
 type LocalTaskManager struct {
-	mu      sync.Mutex
-	seq     atomic.Uint64
-	tasks   map[string]*localTask
-	closed  bool
-	maxBuf  int
+	mu     sync.Mutex
+	seq    atomic.Uint64
+	tasks  map[string]*localTask
+	closed bool
+	maxBuf int
 }
 
 // NewLocalTaskManager creates a new in-process LocalTaskManager.

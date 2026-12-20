@@ -9,10 +9,10 @@ import (
 type ProcessEventType string
 
 const (
-	EventProcessDiscovered ProcessEventType = "discovered"
-	EventProcessUpdated    ProcessEventType = "updated"
+	EventProcessDiscovered  ProcessEventType = "discovered"
+	EventProcessUpdated     ProcessEventType = "updated"
 	EventProcessToolPending ProcessEventType = "tool_pending"
-	EventProcessTerminated ProcessEventType = "terminated"
+	EventProcessTerminated  ProcessEventType = "terminated"
 )
 
 // ProcessEvent 实例变更通知事件

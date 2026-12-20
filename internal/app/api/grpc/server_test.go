@@ -6,16 +6,15 @@ import (
 	"testing"
 	"time"
 
-	einomodel "github.com/cloudwego/eino/components/model"
-	"github.com/cloudwego/eino/schema"
+	"github.com/qtopie/domour/ark/schema"
 	chatpb "github.com/qtopie/domour/gen/assistant/chat"
 	appgrpc "github.com/qtopie/domour/internal/app/api/grpc"
 	"github.com/qtopie/domour/internal/app/assistant"
 	"github.com/qtopie/domour/internal/bionic/tool"
 	"github.com/qtopie/domour/internal/cognitor/proxy"
 	"github.com/qtopie/domour/internal/engine"
-	providerruntime "github.com/qtopie/domour/internal/infra/llm/runtime"
 	db "github.com/qtopie/domour/internal/infra/db"
+	providerruntime "github.com/qtopie/domour/internal/infra/llm/runtime"
 	"google.golang.org/grpc"
 )
 
@@ -25,7 +24,7 @@ type mockDiencephalonClient struct {
 	maxParallel map[string]int
 }
 
-func (m *mockDiencephalonClient) Generate(ctx context.Context, messages []*schema.Message, opts ...einomodel.Option) (*schema.Message, error) {
+func (m *mockDiencephalonClient) Generate(ctx context.Context, messages []*schema.Message, opts ...schema.Option) (*schema.Message, error) {
 	metadata := providerruntime.RequestMetadataFromContext(ctx)
 	sessionID := metadata.SessionID
 	if sessionID == "" {
@@ -54,7 +53,7 @@ func (m *mockDiencephalonClient) Generate(ctx context.Context, messages []*schem
 	return schema.AssistantMessage("Mocked response", nil), nil
 }
 
-func (m *mockDiencephalonClient) Stream(ctx context.Context, messages []*schema.Message, opts ...einomodel.Option) (*schema.StreamReader[*schema.Message], error) {
+func (m *mockDiencephalonClient) Stream(ctx context.Context, messages []*schema.Message, opts ...schema.Option) (*schema.StreamReader[*schema.Message], error) {
 	msg, err := m.Generate(ctx, messages, opts...)
 	if err != nil {
 		return nil, err
@@ -154,4 +153,3 @@ func TestServer_SessionLocking(t *testing.T) {
 		t.Errorf("Session lock failed: max parallel requests for session %s was %d, expected at most 1", sessionID, maxParallel)
 	}
 }
-

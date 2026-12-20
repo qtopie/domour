@@ -44,7 +44,7 @@ func (r *CerebrumSimpleReasoner) Decide(ctx context.Context, state *brain.State,
 		// Step 2: Cerebrum has responded. Relay to Cerebellum with a verify prefix.
 		respText := event.Payload.(string)
 		lines := strings.Split(respText, "\n")
-		
+
 		// Remove first line if it's metadata/intent (like "execute_workflow")
 		content := respText
 		if len(lines) > 0 {
@@ -55,7 +55,7 @@ func (r *CerebrumSimpleReasoner) Decide(ctx context.Context, state *brain.State,
 				}
 			}
 		}
-		
+
 		state.ReasonerState["cerebrum_response"] = content
 
 		// Send to Cerebellum for verification/execution

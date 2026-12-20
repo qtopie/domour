@@ -225,7 +225,7 @@ Use sample.do_work to handle tasks.
 		if ti.Name == "sample.do_work" {
 			hasSampleInAll = true
 			if ti.Params == nil {
-				t.Fatalf("expected JSON schema parameters to be converted into Eino ParamsOneOf")
+				t.Fatalf("expected JSON schema parameters to be converted into ParamsOneOf")
 			}
 		}
 	}
@@ -396,7 +396,7 @@ func TestNewDefaultManager_CanonicalToolNames(t *testing.T) {
 }
 
 func TestRunCommand_SchemaAndStdin(t *testing.T) {
-	info := GetEinoToolSchema("run_command")
+	info := GetToolSchema("run_command")
 	if info == nil || info.ParamsOneOf == nil {
 		t.Fatal("expected run_command schema to be defined")
 	}
@@ -404,8 +404,9 @@ func TestRunCommand_SchemaAndStdin(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ToJSONSchema failed: %v", err)
 	}
+	props, _ := js["properties"].(map[string]any)
 	for _, field := range []string{"command", "dir", "timeout", "stdin", "background"} {
-		if _, ok := js.Properties.Get(field); !ok {
+		if _, ok := props[field]; !ok {
 			t.Fatalf("expected %q property in run_command schema", field)
 		}
 	}
@@ -445,8 +446,9 @@ func TestRunAgenticCLI_SchemaIncludesTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ToJSONSchema failed: %v", err)
 	}
+	props, _ := js["properties"].(map[string]any)
 	for _, field := range []string{"cli", "prompt", "model", "workspace", "timeout"} {
-		if _, ok := js.Properties.Get(field); !ok {
+		if _, ok := props[field]; !ok {
 			t.Fatalf("expected %q property in run_agentic_cli schema", field)
 		}
 	}

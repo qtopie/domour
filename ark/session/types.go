@@ -24,17 +24,17 @@ type ProviderStat struct {
 
 // Session represents a conversation session, including its history and metadata.
 type Session struct {
-	ID               string                    `json:"id"`
-	UserID           string                    `json:"user_id"`
-	Workspace        string                    `json:"workspace,omitempty"`
-	ActiveProvider   string                    `json:"active_provider,omitempty"`
-	ActiveModel      string                    `json:"active_model,omitempty"`
-	MemorySummary    string                    `json:"memory_summary,omitempty"`
-	CompressedSeqMax int32                     `json:"compressed_seq_max,omitempty"`
-	History          []Message                 `json:"history"` // Active conversation history
-	ProviderStats    map[string]*ProviderStat  `json:"provider_stats,omitempty"`
-	CreatedAt        time.Time                 `json:"created_at"`
-	UpdatedAt        time.Time                 `json:"updated_at"`
+	ID               string                   `json:"id"`
+	UserID           string                   `json:"user_id"`
+	Workspace        string                   `json:"workspace,omitempty"`
+	ActiveProvider   string                   `json:"active_provider,omitempty"`
+	ActiveModel      string                   `json:"active_model,omitempty"`
+	MemorySummary    string                   `json:"memory_summary,omitempty"`
+	CompressedSeqMax int32                    `json:"compressed_seq_max,omitempty"`
+	History          []Message                `json:"history"` // Active conversation history
+	ProviderStats    map[string]*ProviderStat `json:"provider_stats,omitempty"`
+	CreatedAt        time.Time                `json:"created_at"`
+	UpdatedAt        time.Time                `json:"updated_at"`
 }
 
 // SessionStore handles session persistence and conversation history lookup.

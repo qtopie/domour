@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cloudwego/eino/schema"
+	"github.com/qtopie/domour/ark/schema"
 	"github.com/qtopie/domour/internal/brain"
 	"github.com/qtopie/domour/internal/infra/eventbus"
 	localbus "github.com/qtopie/domour/internal/infra/eventbus/local"

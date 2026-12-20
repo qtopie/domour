@@ -6,8 +6,7 @@ import (
 	"testing"
 	"time"
 
-	einomodel "github.com/cloudwego/eino/components/model"
-	"github.com/cloudwego/eino/schema"
+	"github.com/qtopie/domour/ark/schema"
 	"github.com/qtopie/domour/internal/app/assistant"
 	"github.com/qtopie/domour/internal/app/assistant/shared"
 	"github.com/qtopie/domour/internal/bionic/tool"
@@ -23,11 +22,11 @@ type streamTestDiencephalonClient struct {
 	boundTools []*schema.ToolInfo
 }
 
-func (m *streamTestDiencephalonClient) Generate(ctx context.Context, messages []*schema.Message, opts ...einomodel.Option) (*schema.Message, error) {
+func (m *streamTestDiencephalonClient) Generate(ctx context.Context, messages []*schema.Message, opts ...schema.Option) (*schema.Message, error) {
 	return nil, nil
 }
 
-func (m *streamTestDiencephalonClient) Stream(ctx context.Context, messages []*schema.Message, opts ...einomodel.Option) (*schema.StreamReader[*schema.Message], error) {
+func (m *streamTestDiencephalonClient) Stream(ctx context.Context, messages []*schema.Message, opts ...schema.Option) (*schema.StreamReader[*schema.Message], error) {
 	m.step++
 	if m.step == 1 {
 		// Yield chunks with mixed think tags and a tool call proposal

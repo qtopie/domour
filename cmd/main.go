@@ -191,7 +191,7 @@ func runACPServer() {
 	defer shutdown(ctx)
 
 	slog.Info("Domour ACP Server starting...", "pid", os.Getpid())
-	
+
 	// Initialize LLM ChatModel for Proxy Mode
 	cfg := &llm.Config{
 		Provider: "agy-cli",

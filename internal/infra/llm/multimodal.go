@@ -1,15 +1,15 @@
 package llm
 
 import (
-	"github.com/qtopie/domour/internal/app/assistant/shared"
 	"fmt"
+	"github.com/qtopie/domour/internal/app/assistant/shared"
 	"mime"
 	"net/url"
 	"path"
 	"path/filepath"
 	"strings"
 
-	"github.com/cloudwego/eino/schema"
+	"github.com/qtopie/domour/ark/schema"
 	commonpb "github.com/qtopie/domour/gen/assistant/common"
 )
 

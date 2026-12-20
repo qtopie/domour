@@ -14,7 +14,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/cloudwego/eino/schema"
+	"github.com/qtopie/domour/ark/schema"
 	"github.com/qtopie/domour/internal/config"
 	"github.com/qtopie/domour/internal/infra/mcp"
 )
@@ -47,69 +47,12 @@ func (a *mcpClientAdapter) Close(ctx context.Context) error {
 	return a.client.Close()
 }
 
-// ConvertJSONSchemaToEinoParams converts an MCP input schema map (JSON Schema) to Eino's native schema.ParamsOneOf
-func ConvertJSONSchemaToEinoParams(inputSchema map[string]interface{}) *schema.ParamsOneOf {
-	if inputSchema == nil {
+// ConvertJSONSchemaToParams converts an MCP input schema map (JSON Schema) to a lossless schema.ParamsOneOf.
+func ConvertJSONSchemaToParams(inputSchema map[string]interface{}) *schema.ParamsOneOf {
+	if len(inputSchema) == 0 {
 		return nil
 	}
-
-	properties, _ := inputSchema["properties"].(map[string]interface{})
-	if len(properties) == 0 {
-		return nil
-	}
-
-	requiredList, _ := inputSchema["required"].([]interface{})
-	requiredSet := make(map[string]bool)
-	for _, req := range requiredList {
-		if s, ok := req.(string); ok {
-			requiredSet[s] = true
-		}
-	}
-
-	params := make(map[string]*schema.ParameterInfo)
-	for name, prop := range properties {
-		propMap, ok := prop.(map[string]interface{})
-		if !ok {
-			continue
-		}
-
-		pTypeStr, _ := propMap["type"].(string)
-		var pType schema.DataType
-		switch pTypeStr {
-		case "string":
-			pType = schema.String
-		case "integer", "number":
-			pType = schema.Integer
-		case "boolean":
-			pType = schema.Boolean
-		case "array":
-			pType = schema.Array
-		case "object":
-			pType = schema.Object
-		default:
-			pType = schema.String
-		}
-
-		desc, _ := propMap["description"].(string)
-
-		var enumVals []string
-		if enumList, ok := propMap["enum"].([]interface{}); ok {
-			for _, ev := range enumList {
-				if s, ok := ev.(string); ok {
-					enumVals = append(enumVals, s)
-				}
-			}
-		}
-
-		params[name] = &schema.ParameterInfo{
-			Type:     pType,
-			Desc:     desc,
-			Required: requiredSet[name],
-			Enum:     enumVals,
-		}
-	}
-
-	return schema.NewParamsOneOfByParams(params)
+	return schema.NewParamsOneOfByJSONSchema(inputSchema)
 }
 
 // LoadMCPServers reads config and registers all MCP tools in the Manager
@@ -292,7 +235,7 @@ func (m *Manager) loadSingleMCPServer(ctx context.Context, serverName string, se
 	slog.Info("Successfully fetched tools from MCP server", "server", serverName, "type", serverType, "count", len(tools))
 	for _, t := range tools {
 		qualifiedName := fmt.Sprintf("%s.%s", serverName, t.Name)
-		params := ConvertJSONSchemaToEinoParams(t.InputSchema)
+		params := ConvertJSONSchemaToParams(t.InputSchema)
 
 		err := m.Register(NewMCPToolWithParams(qualifiedName, t.Name, t.Description, params, func(ctx context.Context) (MCPToolClient, error) {
 			return &mcpClientAdapter{client: client}, nil

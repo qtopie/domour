@@ -80,7 +80,7 @@ func TestSupervisor_InspectMultiProviderRouting(t *testing.T) {
 	agyP := &mockProvider{
 		name: "antigravity",
 		matchedSessions: map[string]string{
-			"sess-agy-1": "/tmp/brain/sess-agy-1/transcript.jsonl",
+			"sess-agy-1":  "/tmp/brain/sess-agy-1/transcript.jsonl",
 			"sess-shared": "/tmp/brain/sess-shared/transcript.jsonl",
 		},
 		turns: map[string][]*supervisor.TranscriptRecord{

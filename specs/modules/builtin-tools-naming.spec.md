@@ -39,7 +39,7 @@
 - 不在 `Manager` 中维护旧名到新名的别名映射。
 - 以下引用点必须同步更新至新规范名：
   1. `internal/bionic/tool/tools.go` (`NewDefaultManager`)
-  2. `internal/bionic/tool/eino.go` (`GetEinoToolSchema` 各 `case` 分支与 `Name` 字段)
+  2. `internal/bionic/tool/schema.go` (`GetToolSchema` 各 `case` 分支与 `Name` 字段)
   3. `internal/bionic/tool/tool_search.go`、`tool_file.go`、`tool_runtime.go`、`delegate_copilot.go`、`agentic_cli.go` 中的工具名与报错信息
   4. `internal/brain/cerebrum.go`、`internal/brain/cerebellum.go` 中的 `delegate_copilot` / `run_agentic_cli` 引用
   5. `specs/modules/session-workspace.spec.md` 与 `internal/bionic/tool/*_test.go`、`tests/*_test.go`
@@ -56,7 +56,7 @@
 
 ### Scenario 1: `SPEC-TOOL-NAME-001` & `002` — 默认管理器注册全量规范工具名
 - **Given** 调用 `NewDefaultManager()` 初始化工具管理器
-- **When** 获取已注册的内置工具列表及其 Eino Schema (`GetEinoToolSchemas`)
+- **When** 获取已注册的内置工具列表及其 Schema (`GetToolSchemas`)
 - **Then** 8 个内置工具名称严格为 `run_command`、`grep_search`、`edit_file_lines`、`edit_file`、`get_runtime_info`、`delegate_copilot`、`run_agentic_cli`、`activate_skill`，均匹配 `^[a-z][a-z0-9_]*$`，且 `SanitizeToolName(t.Name) == t.Name`
 - **Mapped Test:** `internal/bionic/tool/tools_test.go:TestNewDefaultManager_CanonicalToolNames`
 

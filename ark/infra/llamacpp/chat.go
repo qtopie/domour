@@ -211,9 +211,9 @@ func StripChannelBlocks(text string) string {
 // ChannelStreamFilter strips `<|channel>...<channel|>` blocks in a streaming token flow,
 // buffering partial tag prefixes across chunk boundaries.
 type ChannelStreamFilter struct {
-	buf         string
-	inChannel   bool
-	emittedAny  bool
+	buf        string
+	inChannel  bool
+	emittedAny bool
 }
 
 // NewChannelStreamFilter initializes a streaming channel filter.

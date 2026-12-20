@@ -6,7 +6,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/cloudwego/eino/schema"
+	"github.com/qtopie/domour/ark/schema"
 	"github.com/qtopie/domour/ark/session"
 	"github.com/qtopie/domour/internal/cognitor/proxy"
 )
@@ -23,15 +23,15 @@ type Config struct {
 
 // Request represents an inference or reasoning request.
 type Request struct {
-	SessionID            string                   `json:"session_id,omitempty"`
-	Workspace            string                   `json:"workspace,omitempty"`
-	Message              string                   `json:"message"`
-	SystemPromptOverride string                   `json:"system_prompt_override,omitempty"`
-	Attachments          []*Attachment            `json:"attachments,omitempty"`
-	History              []session.Message        `json:"history,omitempty"`
-	MemorySummary        string                   `json:"memory_summary,omitempty"`
-	Provider             string                   `json:"provider,omitempty"`
-	Model                string                   `json:"model,omitempty"`
+	SessionID            string            `json:"session_id,omitempty"`
+	Workspace            string            `json:"workspace,omitempty"`
+	Message              string            `json:"message"`
+	SystemPromptOverride string            `json:"system_prompt_override,omitempty"`
+	Attachments          []*Attachment     `json:"attachments,omitempty"`
+	History              []session.Message `json:"history,omitempty"`
+	MemorySummary        string            `json:"memory_summary,omitempty"`
+	Provider             string            `json:"provider,omitempty"`
+	Model                string            `json:"model,omitempty"`
 }
 
 // Response represents a completed non-streaming inference output.

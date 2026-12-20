@@ -29,9 +29,9 @@ type JSONRPCError struct {
 
 // InitializeRequest is the first request sent by the client.
 type InitializeRequest struct {
-	ProtocolVersion string               `json:"protocolVersion"`
-	Capabilities    ClientCapabilities   `json:"capabilities"`
-	ClientInfo      ImplementationInfo   `json:"clientInfo"`
+	ProtocolVersion string             `json:"protocolVersion"`
+	Capabilities    ClientCapabilities `json:"capabilities"`
+	ClientInfo      ImplementationInfo `json:"clientInfo"`
 }
 
 // ClientCapabilities defines what the client can do.
@@ -47,9 +47,9 @@ type ImplementationInfo struct {
 
 // InitializeResult is the response to the initialize request.
 type InitializeResult struct {
-	ProtocolVersion string               `json:"protocolVersion"`
-	Capabilities    ServerCapabilities   `json:"capabilities"`
-	ServerInfo      ImplementationInfo   `json:"serverInfo"`
+	ProtocolVersion string             `json:"protocolVersion"`
+	Capabilities    ServerCapabilities `json:"capabilities"`
+	ServerInfo      ImplementationInfo `json:"serverInfo"`
 }
 
 // ServerCapabilities defines what the server can do.
@@ -59,7 +59,7 @@ type ServerCapabilities struct {
 
 // Method Names
 const (
-	MethodInitialize = "initialize"
+	MethodInitialize  = "initialize"
 	MethodInitialized = "notifications/initialized"
 )
 

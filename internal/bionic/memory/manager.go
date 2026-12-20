@@ -42,9 +42,9 @@ type MemoryContextManager struct {
 
 // MemoryContextConfig carries optional overrides for the memory manager.
 type MemoryContextConfig struct {
-	GlobalDir  string        // Override ~/.domour/ path
-	ProjectDir string        // Override project .domour/ path
-	CacheSize  int           // L1 cache capacity for ContextCache
+	GlobalDir  string // Override ~/.domour/ path
+	ProjectDir string // Override project .domour/ path
+	CacheSize  int    // L1 cache capacity for ContextCache
 }
 
 // NewMemoryContextManager creates the shared memory context manager.

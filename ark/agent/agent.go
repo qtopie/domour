@@ -7,7 +7,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/cloudwego/eino/schema"
+	"github.com/qtopie/domour/ark/schema"
 )
 
 // Input represents the input parameters for executing an agent workflow.

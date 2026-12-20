@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cloudwego/eino/schema"
 	domourmodel "github.com/qtopie/domour/ark/cognitor"
+	"github.com/qtopie/domour/ark/schema"
 	"github.com/qtopie/domour/ark/session"
 	"github.com/qtopie/domour/ark/spi/capability"
 	"github.com/qtopie/domour/ark/spi/cognition"

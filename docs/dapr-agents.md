@@ -78,7 +78,9 @@ Domour 作为一个生物启发式的智能体框架，可以深度借鉴或集�
 
 ---
 
-## 6. Dapr Agents vs. Eino 框架分析
+## 6. Dapr Agents vs. Eino 框架分析（历史记录）
+
+> **更新说明**：Domour 已完成去 Eino 化重构，微内核推理循环与消息/工具契约现已由原生零依赖 `ark/schema` 与自研 `LocalOrchestrator` 承担。本节仅保留作为早期选型对比参考。
 
 在 Domour 架构中，Eino 与 Dapr Agents 并非替代关系，而是“微观思维”与“宏观编排”的互补关系。
 

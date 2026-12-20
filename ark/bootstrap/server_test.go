@@ -13,11 +13,13 @@ type stubBootTaskManager struct{}
 func (stubBootTaskManager) Start(context.Context, capability.TaskStartRequest) (capability.TaskInfo, error) {
 	return capability.TaskInfo{}, nil
 }
-func (stubBootTaskManager) List() []capability.TaskInfo                  { return nil }
-func (stubBootTaskManager) Status(string) (capability.TaskStatus, error) { return capability.TaskStatus{}, nil }
-func (stubBootTaskManager) SendInput(string, string) error               { return nil }
-func (stubBootTaskManager) Kill(string) error                            { return nil }
-func (stubBootTaskManager) Close() error                                 { return nil }
+func (stubBootTaskManager) List() []capability.TaskInfo { return nil }
+func (stubBootTaskManager) Status(string) (capability.TaskStatus, error) {
+	return capability.TaskStatus{}, nil
+}
+func (stubBootTaskManager) SendInput(string, string) error { return nil }
+func (stubBootTaskManager) Kill(string) error              { return nil }
+func (stubBootTaskManager) Close() error                   { return nil }
 
 type stubBootQuestionAsker struct{}
 

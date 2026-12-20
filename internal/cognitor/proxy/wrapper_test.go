@@ -5,8 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/cloudwego/eino/schema"
-	einomodel "github.com/cloudwego/eino/components/model"
+	"github.com/qtopie/domour/ark/schema"
 	appconfig "github.com/qtopie/domour/internal/config"
 )
 
@@ -195,14 +194,14 @@ var testMockShouldFail bool
 
 type testMockChatModel struct{}
 
-func (m *testMockChatModel) Generate(ctx context.Context, in []*schema.Message, opts ...einomodel.Option) (*schema.Message, error) {
+func (m *testMockChatModel) Generate(ctx context.Context, in []*schema.Message, opts ...schema.Option) (*schema.Message, error) {
 	if testMockShouldFail {
 		return nil, fmt.Errorf("simulated API error")
 	}
 	return schema.AssistantMessage("Dynamic mock output", nil), nil
 }
 
-func (m *testMockChatModel) Stream(ctx context.Context, in []*schema.Message, opts ...einomodel.Option) (*schema.StreamReader[*schema.Message], error) {
+func (m *testMockChatModel) Stream(ctx context.Context, in []*schema.Message, opts ...schema.Option) (*schema.StreamReader[*schema.Message], error) {
 	return nil, nil
 }
 
@@ -234,7 +233,7 @@ func TestProviderRegistryAndDynamicRegistration(t *testing.T) {
 		Tags:         map[string]string{"cost": "free"},
 	}
 
-	RegisterProvider(customProviderName, customMetadata, func(ctx context.Context, cfg Config) (einomodel.ChatModel, error) {
+	RegisterProvider(customProviderName, customMetadata, func(ctx context.Context, cfg Config) (schema.ChatModel, error) {
 		return &testMockChatModel{}, nil
 	})
 
@@ -283,7 +282,7 @@ func TestProviderHealthCheckAndPassiveRemoval(t *testing.T) {
 		Type:         "api",
 		Trust:        TrustGeneral,
 		Intelligence: IntelligenceHigh,
-	}, func(ctx context.Context, cfg Config) (einomodel.ChatModel, error) {
+	}, func(ctx context.Context, cfg Config) (schema.ChatModel, error) {
 		return &testMockChatModel{}, nil
 	})
 
@@ -361,3 +360,29 @@ func TestClientIsReady_LocalInferenceUnreachableVsCloudDegraded(t *testing.T) {
 	}
 }
 
+type readyProbeChatModel struct {
+	testMockChatModel
+	called bool
+	ready  bool
+	err    error
+}
+
+func (m *readyProbeChatModel) IsReady(_ context.Context) (bool, error) {
+	m.called = true
+	return m.ready, m.err
+}
+
+func TestClientIsReady_UnwrapsSanitizingChatModel(t *testing.T) {
+	t.Parallel()
+
+	probe := &readyProbeChatModel{ready: false, err: fmt.Errorf("cli binary missing")}
+	client := NewTestClient("agi-cli", "mock", probe)
+
+	ready, err := client.IsReady(context.Background())
+	if !probe.called {
+		t.Fatal("expected Client.IsReady to unwrap sanitizingChatModel and call underlying IsReady")
+	}
+	if ready || err == nil {
+		t.Fatalf("expected IsReady=(false, err), got (%v, %v)", ready, err)
+	}
+}

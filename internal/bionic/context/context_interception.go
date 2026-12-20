@@ -1,9 +1,9 @@
 package context
 
 import (
-	"github.com/qtopie/domour/internal/infra/llm"
-	"github.com/qtopie/domour/internal/app/assistant/shared"
 	"context"
+	"github.com/qtopie/domour/internal/app/assistant/shared"
+	"github.com/qtopie/domour/internal/infra/llm"
 	"os"
 	"sort"
 	"strconv"
@@ -11,10 +11,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cloudwego/eino/schema"
-	appconfig "github.com/qtopie/domour/internal/config"
 	"github.com/qtopie/domour/ark/infra/cache"
+	"github.com/qtopie/domour/ark/schema"
 	"github.com/qtopie/domour/internal/cognitor/proxy"
+	appconfig "github.com/qtopie/domour/internal/config"
 )
 
 var (

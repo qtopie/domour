@@ -6,8 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	einomodel "github.com/cloudwego/eino/components/model"
-	"github.com/cloudwego/eino/schema"
+	"github.com/qtopie/domour/ark/schema"
 	"github.com/qtopie/domour/internal/app/assistant"
 	"github.com/qtopie/domour/internal/app/assistant/shared"
 	"github.com/qtopie/domour/internal/bionic/tool"
@@ -22,7 +21,7 @@ type mockAssistantDiencephalonClient struct {
 	boundTools []*schema.ToolInfo
 }
 
-func (m *mockAssistantDiencephalonClient) Generate(ctx context.Context, messages []*schema.Message, opts ...einomodel.Option) (*schema.Message, error) {
+func (m *mockAssistantDiencephalonClient) Generate(ctx context.Context, messages []*schema.Message, opts ...schema.Option) (*schema.Message, error) {
 	m.step++
 	if m.step == 1 {
 		// Verify tools were bound correctly
@@ -72,7 +71,7 @@ func (m *mockAssistantDiencephalonClient) Generate(ctx context.Context, messages
 	return nil, fmt.Errorf("unexpected step: %d", m.step)
 }
 
-func (m *mockAssistantDiencephalonClient) Stream(ctx context.Context, messages []*schema.Message, opts ...einomodel.Option) (*schema.StreamReader[*schema.Message], error) {
+func (m *mockAssistantDiencephalonClient) Stream(ctx context.Context, messages []*schema.Message, opts ...schema.Option) (*schema.StreamReader[*schema.Message], error) {
 	msg, err := m.Generate(ctx, messages, opts...)
 	if err != nil {
 		return nil, err

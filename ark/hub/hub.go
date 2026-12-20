@@ -28,13 +28,13 @@ type ToolDefinition struct {
 
 // SkillManifest represents a high-level agent skill definition.
 type SkillManifest struct {
-	Name         string            `json:"name"`
-	Description  string            `json:"description,omitempty"`
-	SourcePath   string            `json:"source_path,omitempty"`
-	Provider     string            `json:"provider,omitempty"`
-	Format       string            `json:"format,omitempty"`
-	Loaded       bool              `json:"loaded"`
-	Tools        []ToolDefinition  `json:"tools,omitempty"`
+	Name        string           `json:"name"`
+	Description string           `json:"description,omitempty"`
+	SourcePath  string           `json:"source_path,omitempty"`
+	Provider    string           `json:"provider,omitempty"`
+	Format      string           `json:"format,omitempty"`
+	Loaded      bool             `json:"loaded"`
+	Tools       []ToolDefinition `json:"tools,omitempty"`
 }
 
 // ProviderInfo represents an LLM provider's configuration and available models.
@@ -155,7 +155,6 @@ func (h *arkHub) GetSkill(ctx context.Context, id string) (*SkillManifest, error
 	}
 	return h.resolver.GetSkill(ctx, id)
 }
-
 
 // ListProviders lists all configured providers.
 func (h *arkHub) ListProviders(ctx context.Context) ([]*ProviderInfo, error) {

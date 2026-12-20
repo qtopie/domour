@@ -50,13 +50,13 @@ func (p *ChatGPTProvider) Name() string {
 // ParseStatusline 反序列化状态栏数据
 func (p *ChatGPTProvider) ParseStatusline(payload []byte) (*supervisor.StatuslineUpdate, error) {
 	var raw struct {
-		ID          string  `json:"id"`
-		PID         int     `json:"pid"`
-		Workspace   string  `json:"workspace"`
-		AgentState  string  `json:"agent_state"`
-		ToolPending bool    `json:"tool_pending"`
-		CurrentTool string  `json:"current_tool"`
-		TokensUsed  int     `json:"tokens_used"`
+		ID          string `json:"id"`
+		PID         int    `json:"pid"`
+		Workspace   string `json:"workspace"`
+		AgentState  string `json:"agent_state"`
+		ToolPending bool   `json:"tool_pending"`
+		CurrentTool string `json:"current_tool"`
+		TokensUsed  int    `json:"tokens_used"`
 	}
 	if err := json.Unmarshal(payload, &raw); err != nil {
 		return nil, fmt.Errorf("failed to unmarshal chatgpt statusline payload: %w", err)

@@ -14,11 +14,11 @@ import (
 
 // Registration describes a model registered in the registry.
 type Registration struct {
-	ID          string   // Unique model identifier, e.g. "gemma4-e4b"
-	Provider    string   // Provider name, e.g. "llamacpp"
-	ModelName   string   // Model name for the provider, e.g. "gemma4:e4b"
-	Tags        []string // System-level tags (local, private, free, flash, pro, deep, lite, ...)
-	UserTags    []string // User-defined tags (arbitrary)
+	ID        string   // Unique model identifier, e.g. "gemma4-e4b"
+	Provider  string   // Provider name, e.g. "llamacpp"
+	ModelName string   // Model name for the provider, e.g. "gemma4:e4b"
+	Tags      []string // System-level tags (local, private, free, flash, pro, deep, lite, ...)
+	UserTags  []string // User-defined tags (arbitrary)
 }
 
 // Registry is a thread-safe model registry that supports tag-based querying.

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/cloudwego/eino/schema"
+	"github.com/qtopie/domour/ark/schema"
 )
 
 // --------------------------------------------------------------------------

@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/qtopie/domour/ark/bootstrap"
-	"github.com/qtopie/domour/internal/app/assistant"
 	"github.com/qtopie/domour/ark/session"
+	"github.com/qtopie/domour/internal/app/assistant"
 	"github.com/qtopie/domour/internal/config/modelmanager"
 )
 

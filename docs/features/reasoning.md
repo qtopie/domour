@@ -124,7 +124,7 @@ type Reasoner interface {
 3. **Decide Loop**: The Coordinator executes `Reasoner.Decide(ctx, state, event)`.
 4. **Synaptic Relay**: The Coordinator reads the resulting `NextStep` and forwards the appropriate `Event` to either the Cerebrum (`CerebrumOut` channel), Cerebellum (`CerebellumOut` channel), or external output (`ResponseOut`).
 5. **Autonomy & Nesting**:
-   * If a sub-task is dispatched to the Cerebellum, the Cerebellum has the autonomy to resolve it locally (potentially using a local Eino ReAct Graph) before returning an `EventExecResult` back to the Thalamus.
+   * If a sub-task is dispatched to the Cerebellum, the Cerebellum has the autonomy to resolve it locally before returning an `EventExecResult` back to the Thalamus.
    * If plan adjustment is needed due to error, the Diencephalon routes the event to the Cerebrum for macro reflection and re-planning.
 
 ### 3.3 Cerebellar Autonomy & Context Protection

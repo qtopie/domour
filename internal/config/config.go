@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -12,9 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/go-viper/encoding/ini"
 	"github.com/qtopie/domour/ark/spi/cognition"
-	"github.com/spf13/viper"
 )
 
 const DefaultHTTPSProxy = ""
@@ -127,19 +124,19 @@ func parseDurationField(raw string) (time.Duration, bool) {
 
 // CognitionConfig configures ConsciousnessDaemon, SleepConsolidator, and DeepMemory recall guardrails.
 type CognitionConfig struct {
-	PatrolEnabled      *bool   `json:"patrol_enabled,omitempty"`
-	PatrolInterval     string  `json:"patrol_interval,omitempty"`
-	FailureThreshold   int     `json:"failure_threshold,omitempty"`
-	Cooldown           string  `json:"cooldown,omitempty"`
-	ReflectionTimeout  string  `json:"reflection_timeout,omitempty"`
-	SleepEnabled       *bool   `json:"sleep_enabled,omitempty"`
-	SleepInterval      string  `json:"sleep_interval,omitempty"`
-	SleepIdleWindow    string  `json:"sleep_idle_window,omitempty"`
-	SleepMaxTokens     int     `json:"sleep_max_tokens,omitempty"`
-	RecallEnabled      *bool   `json:"recall_enabled,omitempty"`
-	RecallTopK         int     `json:"recall_top_k,omitempty"`
-	RecallMaxChars     int     `json:"recall_max_chars,omitempty"`
-	RecallMinConf      float64 `json:"recall_min_confidence,omitempty"`
+	PatrolEnabled     *bool   `json:"patrol_enabled,omitempty"`
+	PatrolInterval    string  `json:"patrol_interval,omitempty"`
+	FailureThreshold  int     `json:"failure_threshold,omitempty"`
+	Cooldown          string  `json:"cooldown,omitempty"`
+	ReflectionTimeout string  `json:"reflection_timeout,omitempty"`
+	SleepEnabled      *bool   `json:"sleep_enabled,omitempty"`
+	SleepInterval     string  `json:"sleep_interval,omitempty"`
+	SleepIdleWindow   string  `json:"sleep_idle_window,omitempty"`
+	SleepMaxTokens    int     `json:"sleep_max_tokens,omitempty"`
+	RecallEnabled     *bool   `json:"recall_enabled,omitempty"`
+	RecallTopK        int     `json:"recall_top_k,omitempty"`
+	RecallMaxChars    int     `json:"recall_max_chars,omitempty"`
+	RecallMinConf     float64 `json:"recall_min_confidence,omitempty"`
 }
 
 type DomourConfig struct {
@@ -164,19 +161,11 @@ type DomourConfig struct {
 }
 
 var (
-	viperCfg  *viper.Viper
-	viperOnce sync.Once
-
 	domourCfg  DomourConfig
 	domourErr  error
 	domourOnce sync.Once
 	domourMu   sync.Mutex
 )
-
-func GetAppConfig() *viper.Viper {
-	viperOnce.Do(initLegacyConfig)
-	return viperCfg
-}
 
 func LoadDomourConfig() (DomourConfig, error) {
 	domourOnce.Do(func() {
@@ -208,7 +197,6 @@ func ReloadDomourConfig() (DomourConfig, error) {
 	domourErr = nil
 	return domourCfg, nil
 }
-
 
 func SaveDomourConfig(cfg DomourConfig) error {
 	path, err := DomourConfigPath()
@@ -741,30 +729,6 @@ func normalizeDomourConfig(cfg DomourConfig) DomourConfig {
 	return cfg
 }
 
-func initLegacyConfig() {
-	codecRegistry := viper.NewCodecRegistry()
-	codecRegistry.RegisterCodec("ini", ini.Codec{})
-
-	viperCfg = viper.NewWithOptions(
-		viper.WithCodecRegistry(codecRegistry),
-	)
-
-	viperCfg.SetConfigName("config")
-	viperCfg.SetConfigType("ini")
-	viperCfg.AddConfigPath(".")
-
-	if homeDir, err := os.UserHomeDir(); err == nil && homeDir != "" {
-		viperCfg.AddConfigPath(filepath.Join(homeDir, ".cosmos"))
-	}
-
-	if err := viperCfg.ReadInConfig(); err != nil {
-		var notFound viper.ConfigFileNotFoundError
-		if !errors.As(err, &notFound) {
-			log.Printf("Error reading legacy config file: %v", err)
-		}
-	}
-}
-
 func normalizeProviderKey(provider string) string {
 	switch strings.ToLower(strings.TrimSpace(provider)) {
 	case "deepseek":
@@ -873,4 +837,3 @@ func (c DomourConfig) IsProviderDisabled(provider string) bool {
 	}
 	return false
 }
-

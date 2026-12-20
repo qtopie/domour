@@ -73,7 +73,6 @@ func printSupervisorHelp() {
 	fmt.Println("  domour supervisor daemon")
 }
 
-
 func runAgentInteractive(args []string) error {
 	fs := flag.NewFlagSet("supervisor run", flag.ExitOnError)
 	providerFlag := fs.String("provider", "antigravity", "Agent provider (antigravity, generic)")
@@ -487,7 +486,6 @@ func runInspect(args []string) error {
 
 	return nil
 }
-
 
 func runApprove(args []string, allow bool) error {
 	if len(args) == 0 {

@@ -148,4 +148,3 @@ func (p *GenericProvider) SpawnSession(ctx context.Context, req supervisor.Spawn
 func (p *GenericProvider) InstructSession(ctx context.Context, req supervisor.InstructRequest) (*supervisor.InstructResult, error) {
 	return nil, fmt.Errorf("instruct session not supported for generic provider")
 }
-

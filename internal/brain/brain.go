@@ -34,7 +34,6 @@ type SystemHealthStatus struct {
 	LastSelfDiag string
 }
 
-
 // Brain controls the center, exposing interaction entry points to other systems.
 type Brain interface {
 	// Think receives external events and observation results, performs reasoning based on memory and rules/LLM, and gives high-level intents.
@@ -58,7 +57,6 @@ type Consciousness interface {
 	// InspectSelf performs a self-status feedback review.
 	InspectSelf() SystemHealthStatus
 }
-
 
 const LayerName = "brain"
 
