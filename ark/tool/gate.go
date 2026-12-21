@@ -26,8 +26,10 @@ const (
 type InvokeRequest struct {
 	Name  string
 	Input map[string]interface{}
-	// Actor identifies the caller for authorization and audit (default "agent").
-	Actor string
+	// Actor identifies the caller for authorization and audit (defaults to UserID or "agent").
+	Actor    string
+	UserID   string
+	FamilyID string
 }
 
 // GateResult is the structured outcome of InvokeWithGate. Denied, Deferred and
@@ -59,9 +61,23 @@ func InvokeWithGate(ctx context.Context, req InvokeRequest) (*GateResult, error)
 	if !ok || current.Act == nil {
 		return nil, fmt.Errorf("%w: %q", ErrToolNotFound, req.Name)
 	}
+	userID := req.UserID
+	familyID := req.FamilyID
+	if id, ok := security.IdentityFromContext(ctx); ok {
+		if userID == "" {
+			userID = id.UserID
+		}
+		if familyID == "" {
+			familyID = id.FamilyID
+		}
+	}
 	actor := req.Actor
 	if actor == "" {
-		actor = "agent"
+		if userID != "" {
+			actor = userID
+		} else {
+			actor = "agent"
+		}
 	}
 	input := req.Input
 	if input == nil {
@@ -81,6 +97,8 @@ func InvokeWithGate(ctx context.Context, req InvokeRequest) (*GateResult, error)
 		res, err := gate.Authorize(ctx, security.AuthorizationRequest{
 			RequestID:    fmt.Sprintf("tool-%d", time.Now().UnixNano()),
 			Actor:        actor,
+			UserID:       userID,
+			FamilyID:     familyID,
 			SourceID:     srcID,
 			Action:       req.Name,
 			Scope:        fmt.Sprintf("%s:%s", srcID, req.Name),
@@ -122,6 +140,8 @@ func InvokeWithGate(ctx context.Context, req InvokeRequest) (*GateResult, error)
 			ID:           fmt.Sprintf("audit-%d", time.Now().UnixNano()),
 			Timestamp:    time.Now(),
 			Actor:        actor,
+			UserID:       userID,
+			FamilyID:     familyID,
 			SourceID:     current.SourceID,
 			Action:       req.Name,
 			Sensitivity:  effectiveSens,

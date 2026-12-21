@@ -83,6 +83,8 @@ type ClassificationPredictor interface {
 type AuthorizationRequest struct {
 	RequestID    string                 `json:"request_id"`
 	Actor        string                 `json:"actor"`
+	UserID       string                 `json:"user_id,omitempty"`
+	FamilyID     string                 `json:"family_id,omitempty"`
 	SessionID    string                 `json:"session_id,omitempty"`
 	SourceID     string                 `json:"source_id"`
 	Action       string                 `json:"action"`
@@ -129,6 +131,8 @@ type AuditEvent struct {
 	ID           string            `json:"id"`
 	Timestamp    time.Time         `json:"timestamp"`
 	Actor        string            `json:"actor"`
+	UserID       string            `json:"user_id,omitempty"`
+	FamilyID     string            `json:"family_id,omitempty"`
 	SourceID     string            `json:"source_id"`
 	Action       string            `json:"action"`
 	Sensitivity  SensitivityLevel  `json:"sensitivity,omitempty"`
