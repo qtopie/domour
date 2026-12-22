@@ -202,12 +202,12 @@ domour llamacpp forward --prompt="The sky is [MASK]" --markers=3 [--model=/path/
 
 ---
 
-### Feature: Upstream v1.0.0 SemVer & Clean CGo Toolchain
+### Feature: Upstream v1.2.0 SemVer & Clean CGo Toolchain
 
-#### Scenario 9: [SPEC-LLAMA-009] Upstream llama.cpp v1.0.0 SemVer baseline compatibility and clean unprivileged CGo builds
+#### Scenario 9: [SPEC-LLAMA-009] Upstream llama.cpp v1.2.0 SemVer baseline compatibility and clean unprivileged CGo builds
 - **Given** the `ark/infra/llamacpp` in-tree CGo bridge and runner directives
-- **When** targeting upstream `llama.cpp` `v1.0.0` (SemVer baseline)
-- **Then** `runner_cgo_linux.go` contains clean CGo include and library directives without privileged or inaccessible paths (e.g., `/root/*`), resolves `llama.h` and `libllama.so` from the standard build paths, and maintains 100% ABI compatibility with `v1.0.0` APIs (`llama_backend_init`, `llama_model_load_from_file`, `llama_get_memory`, `llama_memory_clear`, `llama_vocab`).
+- **When** targeting upstream `llama.cpp` `v1.2.0` (SemVer baseline, backward-compatible with `v1.0.0+`)
+- **Then** `runner_cgo_linux.go` contains clean CGo include and library directives without privileged or inaccessible paths (e.g., `/root/*`), resolves `llama.h` and `libllama.so` from the standard build paths, uses the non-deprecated `llama_batch_ext_*` + `llama_process(..., LLAMA_PROCESS_TYPE_DECODE)` execution path in `bridge.c` (zero deprecation warnings under `v1.2.0`), and maintains full ABI compatibility with `v1.2.0` APIs (`llama_backend_init`, `llama_model_load_from_file`, `llama_get_memory`, `llama_memory_clear`, `llama_vocab`, `llama_batch_ext_init`, `llama_process`, `llama_batch_ext_free`).
 - **Mapped Test:** `ark/infra/llamacpp/platform_test.go:TestCGo_V1CleanDirectives`
 
 ---

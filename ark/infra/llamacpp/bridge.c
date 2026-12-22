@@ -130,59 +130,74 @@ int32_t domour_llama_forward(domour_llama_t* dl, const int32_t* tokens, int32_t 
         max_batch = 512;
     }
 
+    struct llama_batch_ext * batch = llama_batch_ext_init(dl->ctx);
+    if (!batch) {
+        return -1;
+    }
+
     // Evaluate in sequential chunks of at most max_batch
     for (int32_t i = 0; i < n_tokens; i += (int32_t)max_batch) {
         int32_t n_eval = (n_tokens - i) > (int32_t)max_batch ? (int32_t)max_batch : (n_tokens - i);
-        struct llama_batch batch = llama_batch_init(n_eval, 0, 1);
-        batch.n_tokens = n_eval;
+        llama_batch_ext_clear(batch);
 
         for (int32_t j = 0; j < n_eval; j++) {
             int32_t global_idx = i + j;
-            batch.token[j] = (llama_token)tokens[global_idx];
-            batch.pos[j] = (llama_pos)global_idx;
-            batch.n_seq_id[j] = 1;
-            batch.seq_id[j][0] = 0;
-            batch.logits[j] = 0;
+            int32_t idx = llama_batch_ext_add_token(batch, 0, (llama_token)tokens[global_idx]);
+            if (idx < 0) {
+                llama_batch_ext_free(batch);
+                return idx;
+            }
+            llama_pos p = (llama_pos)global_idx;
+            llama_batch_ext_set_pos(batch, idx, &p);
 
+            bool want_logits = false;
             if (n_markers > 0 && marker_indices) {
                 for (int32_t m = 0; m < n_markers; m++) {
                     if (marker_indices[m] == global_idx) {
-                        batch.logits[j] = 1;
+                        want_logits = true;
                         break;
                     }
                 }
             } else if (global_idx == n_tokens - 1) {
-                batch.logits[j] = 1;
+                want_logits = true;
             }
+            llama_batch_ext_set_output_logits(batch, idx, want_logits);
         }
 
-        int32_t ret = llama_decode(dl->ctx, batch);
-        llama_batch_free(batch);
+        int32_t ret = llama_process(dl->ctx, LLAMA_PROCESS_TYPE_DECODE, batch);
         if (ret != 0) {
-            fprintf(stderr, "DOMOUR_DEBUG: llama_decode forward failed in chunk [%d..%d) with ret = %d\n", i, i + n_eval, ret);
+            llama_batch_ext_free(batch);
+            fprintf(stderr, "DOMOUR_DEBUG: llama_process forward failed in chunk [%d..%d) with ret = %d\n", i, i + n_eval, ret);
             return ret;
         }
     }
 
+    llama_batch_ext_free(batch);
     return 0;
 }
 
 int32_t domour_llama_decode_step(domour_llama_t* dl, int32_t token, int32_t pos) {
     if (!dl || !dl->ctx) return -1;
 
-    struct llama_batch batch = llama_batch_init(1, 0, 1);
-    batch.n_tokens = 1;
-    batch.token[0] = (llama_token)token;
-    batch.pos[0] = (llama_pos)pos;
-    batch.n_seq_id[0] = 1;
-    batch.seq_id[0][0] = 0;
-    batch.logits[0] = 1; // Always compute logits for the newly sampled token
-
-    int32_t ret = llama_decode(dl->ctx, batch);
-    if (ret != 0) {
-        fprintf(stderr, "DOMOUR_DEBUG: llama_decode step failed with ret = %d\n", ret);
+    struct llama_batch_ext * batch = llama_batch_ext_init(dl->ctx);
+    if (!batch) {
+        return -1;
     }
-    llama_batch_free(batch);
+
+    int32_t idx = llama_batch_ext_add_token(batch, 0, (llama_token)token);
+    if (idx < 0) {
+        llama_batch_ext_free(batch);
+        return idx;
+    }
+    llama_pos p = (llama_pos)pos;
+    llama_batch_ext_set_pos(batch, idx, &p);
+    llama_batch_ext_set_output_logits(batch, idx, true); // Always compute logits for the newly sampled token
+
+    int32_t ret = llama_process(dl->ctx, LLAMA_PROCESS_TYPE_DECODE, batch);
+    if (ret != 0) {
+        fprintf(stderr, "DOMOUR_DEBUG: llama_process step failed with ret = %d\n", ret);
+    }
+    llama_batch_ext_free(batch);
     return ret;
 }
 
