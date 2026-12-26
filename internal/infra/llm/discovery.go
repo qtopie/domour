@@ -75,6 +75,12 @@ func discoverOpenAIModels(ctx context.Context, cfg Config) (DiscoveryResult, err
 func discoverLlamaCppModels(ctx context.Context, cfg Config) (DiscoveryResult, error) {
 	provider := normalizeDiscoveryProvider(cfg.Provider)
 	baseURL := ResolveLlamaCppBaseURL(cfg.BaseURL)
+	if idx := strings.Index(cfg.Model, "@"); idx >= 0 {
+		targetPeerID := strings.TrimSpace(cfg.Model[idx+1:])
+		if targetPeerID != "" && targetPeerID != "local-node" && targetPeerID != "auto" {
+			baseURL = fmt.Sprintf("http://localhost:3500/v1.0/invoke/%s/method/v1", targetPeerID)
+		}
+	}
 	endpoint := ensureModelsEndpoint(baseURL)
 	models, err := fetchOpenAIModels(ctx, endpoint, cfg)
 	if err != nil {

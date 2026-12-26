@@ -16,7 +16,7 @@ import (
 
 // DefaultLlamaCppBaseURL is the last-resort fallback base URL for llamacpp
 // when neither config nor environment variables specify one.
-const DefaultLlamaCppBaseURL = "http://127.0.0.1:8082/v1"
+const DefaultLlamaCppBaseURL = "http://127.0.0.1:11434/v1"
 
 // DefaultQwenCompatibleBaseURL is the DashScope OpenAI-compatible endpoint for Qwen.
 const DefaultQwenCompatibleBaseURL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
