@@ -73,6 +73,7 @@ type Episode struct {
 	ID           string                 `json:"id"`
 	SessionID    string                 `json:"session_id,omitempty"`
 	Category     string                 `json:"category"` // "tool_self_correction" | "anomaly" | "interaction"
+	Sensitivity  string                 `json:"sensitivity,omitempty"`
 	Summary      string                 `json:"summary"`
 	Outcome      string                 `json:"outcome,omitempty"`
 	Metadata     map[string]interface{} `json:"metadata,omitempty"`
@@ -94,6 +95,7 @@ type DeepMemoryItem struct {
 	ID           string       `json:"id"`
 	Scope        string       `json:"scope"` // "global" | "session:<id>" | "tool:<name>"
 	Kind         string       `json:"kind"`  // "lesson" | "fact" | "rule" | "preference"
+	Sensitivity  string       `json:"sensitivity,omitempty"`
 	Content      string       `json:"content"`
 	Keywords     []string     `json:"keywords,omitempty"`
 	Confidence   float64      `json:"confidence"` // 0.0 ~ 1.0

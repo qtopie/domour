@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/qtopie/domour/ark/schema"
+	"github.com/qtopie/domour/ark/spi/security"
 	"github.com/qtopie/domour/internal/app/assistant/shared"
 	"github.com/qtopie/domour/internal/cognitor/proxy"
 	"github.com/qtopie/domour/internal/engine"
@@ -30,12 +31,28 @@ func (s *AssistantService) Copilot(ctx context.Context, req shared.MotorCopilotR
 		userMessage = "Please describe the change you want to make."
 	}
 
+	effSens := sess.EffectiveSensitivity()
+	if effSens != "" {
+		ctx = security.WithPrivacyContext(ctx, security.PrivacyContext{
+			RequiredLevel: effSens,
+			Source:        "session",
+		})
+	}
+
 	routeDec, provider, model := s.routeAndResolveModel(ctx, sessionID, userMessage, "copilot", sess, provider, model)
 
 	// Resolve Brain LLM Client
 	brainClient, err := s.engine.Cognitor().GetClientWithOverride(ctx, "copilot", provider, model)
 	if err != nil {
 		return fmt.Errorf("get brain client: %w", err)
+	}
+	{
+		pc, _ := security.PrivacyContextFromContext(ctx)
+		pc.ModelClearance = brainClient.ClearanceLevel()
+		pc.Provider = brainClient.Provider()
+		pc.Model = brainClient.Model()
+		pc.Locality = brainClient.LocalityZone()
+		ctx = security.WithPrivacyContext(ctx, pc)
 	}
 
 	// Check provider readiness
@@ -123,18 +140,25 @@ func (s *AssistantService) Copilot(ctx context.Context, req shared.MotorCopilotR
 	}
 
 	input := engine.AgentWorkflowInput{
-		SessionID:   sessionID,
-		Workspace:   effectiveWorkspace,
-		Messages:    messages,
-		Provider:    brainClient.Provider(),
-		Model:       brainClient.Model(),
-		StreamFinal: true,
-		Stage:       "copilot",
-		Reasoning:   routeDec.Mode,
-		Meta:        wfMeta,
+		SessionID:           sessionID,
+		Workspace:           effectiveWorkspace,
+		Messages:            messages,
+		Provider:            brainClient.Provider(),
+		Model:               brainClient.Model(),
+		StreamFinal:         true,
+		Stage:               "copilot",
+		Reasoning:           routeDec.Mode,
+		RequiredSensitivity: string(effSens),
+		Meta:                wfMeta,
 	}
 
-	_, err = s.orchestrator.StartWorkflow(ctx, workflowID, input)
+	wfCtx := security.WithTaintObserver(ctx, func(lvl security.SensitivityLevel) {
+		taintCtx := context.WithoutCancel(ctx)
+		if curSess, gErr := s.GetSession(taintCtx, sessionID); gErr == nil && curSess.TaintSensitivity(lvl) {
+			_ = s.store.SaveSession(taintCtx, curSess)
+		}
+	})
+	_, err = s.orchestrator.StartWorkflow(wfCtx, workflowID, input)
 	if err != nil {
 		sub.Unsubscribe()
 		return fmt.Errorf("start agent workflow: %w", err)

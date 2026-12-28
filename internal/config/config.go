@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/qtopie/domour/ark/spi/cognition"
+	"github.com/qtopie/domour/ark/spi/security"
 )
 
 const DefaultHTTPSProxy = ""
@@ -24,8 +25,11 @@ type ProviderConfig struct {
 	Model                 string   `json:"model,omitempty"`
 	Models                []string `json:"models,omitempty"`
 	MaxActiveTokens       int      `json:"max_active_tokens,omitempty"`
-	CompressTriggerTokens int      `json:"compress_trigger_tokens,omitempty"`
-	Enabled               bool     `json:"enabled,omitempty"`
+	CompressTriggerTokens int               `json:"compress_trigger_tokens,omitempty"`
+	Enabled               bool              `json:"enabled,omitempty"`
+	Locality              string            `json:"locality,omitempty"`
+	MaxSensitivity        string            `json:"max_sensitivity,omitempty"`
+	ModelClearances       map[string]string `json:"model_clearances,omitempty"`
 }
 
 type EntryConfig struct {
@@ -282,6 +286,26 @@ func (c DomourConfig) BaseURLForProvider(provider string) string {
 		}
 	}
 	return ""
+}
+
+// ResolveProviderClearance computes the effective SensitivityLevel clearance and Locality
+// for the given provider/model using ProviderConfig tags and locality defaults.
+func (c DomourConfig) ResolveProviderClearance(provider, model string) (security.SensitivityLevel, security.Locality, error) {
+	p := normalizeProviderKey(provider)
+	var pc ProviderConfig
+	if c.Providers != nil {
+		pc = c.Providers[p]
+		if pc.Locality == "" && pc.MaxSensitivity == "" && len(pc.ModelClearances) == 0 {
+			for k, v := range c.Providers {
+				if normalizeProviderKey(k) == p {
+					pc = v
+					break
+				}
+			}
+		}
+	}
+	baseURL := c.BaseURLForProvider(provider)
+	return security.ResolveClearance(provider, model, baseURL, pc.Locality, pc.MaxSensitivity, pc.ModelClearances)
 }
 
 func (c DomourConfig) ProviderModel(provider string) string {

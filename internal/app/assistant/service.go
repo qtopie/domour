@@ -11,11 +11,11 @@ import (
 	domourmodel "github.com/qtopie/domour/ark/cognitor"
 	"github.com/qtopie/domour/ark/schema"
 	"github.com/qtopie/domour/ark/session"
+	"github.com/qtopie/domour/ark/spi/security"
 	"github.com/qtopie/domour/ark/spi/capability"
 	"github.com/qtopie/domour/ark/spi/cognition"
 	infraspi "github.com/qtopie/domour/ark/spi/infra"
 	runtimespi "github.com/qtopie/domour/ark/spi/runtime"
-	"github.com/qtopie/domour/ark/spi/security"
 	"github.com/qtopie/domour/internal/app/assistant/shared"
 	bioniccontext "github.com/qtopie/domour/internal/bionic/context"
 	"github.com/qtopie/domour/internal/bionic/tool"
@@ -751,6 +751,14 @@ func (s *AssistantService) compressSessionIfNeeded(ctx context.Context, sess *se
 	promptBuilder.WriteString("2. 重点保留：用户目的、涉及的文件路径、已有的技术选型/结论、核心配置、未完成的待办事项。\n")
 	promptBuilder.WriteString("3. 不要包含任何客套话、解释或 Markdown Fences，只输出最终的纯文本摘要。")
 
+	if effSens := sess.EffectiveSensitivity(); effSens != security.SensitivityUnknown {
+		pc, _ := security.PrivacyContextFromContext(ctx)
+		pc.RequiredLevel = security.MaxSensitivityLevel(pc.RequiredLevel, effSens)
+		if pc.Source == "" {
+			pc.Source = "session_compress"
+		}
+		ctx = security.WithPrivacyContext(ctx, pc)
+	}
 	brainClient, err := s.engine.Cognitor().GetClientWithOverride(ctx, "chat", sess.ActiveProvider, sess.ActiveModel)
 	if err != nil {
 		return fmt.Errorf("failed to resolve brain client for session compression: %w", err)

@@ -8,6 +8,7 @@ import (
 
 	"github.com/qtopie/domour/ark/spi/cognition"
 	runtimespi "github.com/qtopie/domour/ark/spi/runtime"
+	"github.com/qtopie/domour/ark/spi/security"
 )
 
 // DeepMemoryPreTurnHook implements runtime.PreTurnHook to inject high-confidence,
@@ -61,10 +62,24 @@ func (h *DeepMemoryPreTurnHook) BeforeTurn(ctx context.Context, tc *runtimespi.T
 		return nil
 	}
 
+	modelClearance := security.SensitivityUnknown
+	if pc, ok := security.PrivacyContextFromContext(ctx); ok && pc.ModelClearance != "" {
+		modelClearance = pc.ModelClearance
+	} else if tc.ModelClearance != "" {
+		modelClearance = security.NormalizeSensitivity(tc.ModelClearance)
+	} else if tc.Meta != nil && tc.Meta["model_clearance"] != "" {
+		modelClearance = security.NormalizeSensitivity(tc.Meta["model_clearance"])
+	}
+
 	var b strings.Builder
 	for _, it := range items {
 		if it.Confidence < h.minConfidence || strings.TrimSpace(it.Content) == "" {
 			continue
+		}
+		if modelClearance != security.SensitivityUnknown {
+			if itemSens := security.NormalizeSensitivity(it.Sensitivity); itemSens != security.SensitivityUnknown && !modelClearance.Allows(itemSens) {
+				continue
+			}
 		}
 		line := fmt.Sprintf("- %s\n", strings.TrimSpace(it.Content))
 		if b.Len()+len(line) > h.maxChars {

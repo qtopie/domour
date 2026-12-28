@@ -23,8 +23,9 @@ type WorkflowInput struct {
 	Model       string                         `json:"model"`
 	StreamFinal bool                           `json:"stream_final"`
 	Stage       string                         `json:"stage"`
-	Reasoning   string                         `json:"reasoning,omitempty"`
-	Policy      *cognition.ModeExecutionPolicy `json:"policy,omitempty"`
+	Reasoning           string                         `json:"reasoning,omitempty"`
+	RequiredSensitivity string                         `json:"required_sensitivity,omitempty"`
+	Policy              *cognition.ModeExecutionPolicy `json:"policy,omitempty"`
 	Meta        map[string]string              `json:"meta,omitempty"`
 }
 

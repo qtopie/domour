@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/qtopie/domour/ark/spi/security"
@@ -89,6 +90,53 @@ func InvokeWithGate(ctx context.Context, req InvokeRequest) (*GateResult, error)
 	effectiveRisk, effectiveSens := current.RiskLevel, current.Sensitivity
 	var leaseID string
 
+	if pc, hasPrivacy := security.PrivacyContextFromContext(ctx); hasPrivacy && pc.ModelClearance != "" {
+		toolSens := current.Sensitivity
+		unknownInStrict := toolSens == security.SensitivityUnknown && pc.RequiredLevel.Rank() >= security.SensitivityS2.Rank()
+		underCleared := toolSens != security.SensitivityUnknown && !pc.ModelClearance.Allows(toolSens)
+		if unknownInStrict || underCleared {
+			reason := fmt.Sprintf("tool %s sensitivity exceeds active model clearance", req.Name)
+			reqLvl := toolSens
+			if unknownInStrict {
+				reason = fmt.Sprintf("unclassified tool %s blocked in strict privacy mode", req.Name)
+				reqLvl = pc.RequiredLevel
+			}
+			violation := &security.PrivacyViolationError{
+				RequiredLevel:  reqLvl,
+				Provider:       pc.Provider,
+				Model:          pc.Model,
+				ModelClearance: pc.ModelClearance,
+				Locality:       pc.Locality,
+				Reason:         reason,
+				Hint:           "switch to a higher-clearance or self-hosted model",
+			}
+			slog.WarnContext(ctx, "tool blocked by privacy clearance gate",
+				slog.String("tool", req.Name),
+				slog.String("required_level", string(reqLvl)),
+				slog.String("model_clearance", string(pc.ModelClearance)),
+				slog.String("provider", pc.Provider),
+				slog.String("model", pc.Model),
+			)
+			if gate != nil {
+				_ = gate.RecordAudit(ctx, security.AuditEvent{
+					ID:           fmt.Sprintf("audit-%d", time.Now().UnixNano()),
+					Timestamp:    time.Now(),
+					Actor:        actor,
+					UserID:       userID,
+					FamilyID:     familyID,
+					SourceID:     current.SourceID,
+					Action:       req.Name,
+					Sensitivity:  toolSens,
+					RiskLevel:    current.RiskLevel,
+					Decision:     security.DecisionDenied,
+					Summary:      fmt.Sprintf("Privacy clearance denied for tool %s (required=%s, model_clearance=%s)", req.Name, reqLvl, pc.ModelClearance),
+					RedactedArgs: security.RedactArgs(input),
+				})
+			}
+			return &GateResult{Decision: GateDenied, Reason: violation.Error()}, nil
+		}
+	}
+
 	if needsAuth && gate != nil {
 		srcID := current.SourceID
 		if srcID == "" {
@@ -134,6 +182,9 @@ func InvokeWithGate(ctx context.Context, req InvokeRequest) (*GateResult, error)
 	out, err := current.Act(ctx, input)
 	if err != nil {
 		return nil, err
+	}
+	if effectiveSens != security.SensitivityUnknown {
+		security.NotifyTaint(ctx, effectiveSens)
 	}
 	if needsAuth && gate != nil {
 		_ = gate.RecordAudit(ctx, security.AuditEvent{

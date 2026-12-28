@@ -14,6 +14,7 @@ import (
 
 	"github.com/qtopie/domour/ark/schema"
 	"github.com/qtopie/domour/ark/spi/cognition"
+	"github.com/qtopie/domour/ark/spi/security"
 	domourtelem "github.com/qtopie/domour/ark/telemetry"
 	"github.com/qtopie/domour/internal/app/assistant/shared"
 	"github.com/qtopie/domour/internal/bionic/tool"
@@ -101,6 +102,18 @@ func (o *LocalOrchestrator) SetTrajectoryRecorder(fn func(ctx context.Context, t
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.trajectoryRecorder = fn
+}
+
+func enrichPrivacyContextWithClient(ctx context.Context, cl *proxy.Client) context.Context {
+	if cl == nil {
+		return ctx
+	}
+	pc, _ := security.PrivacyContextFromContext(ctx)
+	pc.ModelClearance = cl.ClearanceLevel()
+	pc.Provider = cl.Provider()
+	pc.Model = cl.Model()
+	pc.Locality = cl.LocalityZone()
+	return security.WithPrivacyContext(ctx, pc)
 }
 
 func (o *LocalOrchestrator) effectivePolicy(stage string, reqOverride *cognition.ModeExecutionPolicy, toolTimeoutSec float64) cognition.ModeExecutionPolicy {
@@ -261,6 +274,14 @@ func (o *LocalOrchestrator) runReasoningLoop(ctx context.Context, workflowID str
 	}()
 
 	reasoningMode := strings.ToLower(strings.TrimSpace(input.Reasoning))
+	if reqSens := security.NormalizeSensitivity(input.RequiredSensitivity); reqSens != "" {
+		pc, _ := security.PrivacyContextFromContext(spanCtx)
+		pc.RequiredLevel = security.MaxSensitivityLevel(pc.RequiredLevel, reqSens)
+		if pc.Source == "" {
+			pc.Source = "workflow"
+		}
+		spanCtx = security.WithPrivacyContext(spanCtx, pc)
+	}
 	switch reasoningMode {
 	case "simple":
 		return o.runSimpleLoop(spanCtx, workflowID, input, tracker)
@@ -284,6 +305,7 @@ func (o *LocalOrchestrator) runSimpleLoop(ctx context.Context, workflowID string
 	if err != nil {
 		return nil, fmt.Errorf("get brain client: %w", err)
 	}
+	ctx = enrichPrivacyContextWithClient(ctx, brainClient)
 	if ready, readyErr := brainClient.IsReady(ctx); !ready || readyErr != nil {
 		if readyErr != nil {
 			return nil, readyErr
@@ -362,8 +384,12 @@ func (o *LocalOrchestrator) runPlannerLoop(ctx context.Context, workflowID strin
 	}
 	brainClient, err := o.cognitor.GetClientWithOverride(ctx, input.Stage, input.Provider, input.Model)
 	if err != nil {
+		if errors.Is(err, security.ErrPrivacyClearanceDenied) {
+			return nil, fmt.Errorf("get brain client: %w", err)
+		}
 		return o.runReActLoop(ctx, workflowID, input, tracker)
 	}
+	ctx = enrichPrivacyContextWithClient(ctx, brainClient)
 
 	_ = brainClient.BindTools(nil)
 	planMessages := make([]*schema.Message, 0, len(input.Messages)+1)
@@ -467,6 +493,7 @@ func (o *LocalOrchestrator) runReActLoop(ctx context.Context, workflowID string,
 		orchLog.Error("runReActLoop: failed to get brain client", "workflow_id", workflowID, "error", err)
 		return nil, fmt.Errorf("get brain client: %w", err)
 	}
+	ctx = enrichPrivacyContextWithClient(ctx, brainClient)
 
 	orchLog.Info("runReActLoop: brain client resolved",
 		"workflow_id", workflowID,
@@ -706,6 +733,7 @@ func (o *LocalOrchestrator) runReActLoop(ctx context.Context, workflowID string,
 				}
 				toolPolicy := o.effectivePolicy(input.Stage, input.Policy, toolTimeoutSec)
 				toolCtx := tool.WithCLIWatchdogTimeouts(toolSpanCtx, toolPolicy.ToolIdleTimeout, toolPolicy.ToolHardTimeout)
+				toolCtx = enrichPrivacyContextWithClient(toolCtx, brainClient)
 				var toolCancel context.CancelFunc
 				if toolPolicy.ToolHardTimeout > 0 {
 					toolCtx, toolCancel = context.WithTimeout(toolCtx, toolPolicy.ToolHardTimeout)
@@ -749,11 +777,13 @@ func (o *LocalOrchestrator) runReActLoop(ctx context.Context, workflowID string,
 						rec := o.episodeRecorder
 						o.mu.RUnlock()
 						if rec != nil {
+							pc, _ := security.PrivacyContextFromContext(ctx)
 							rec(ctx, cognition.Episode{
-								ID:        fmt.Sprintf("ep-%s-%d", workflowID, time.Now().UnixNano()),
-								SessionID: input.SessionID,
-								Category:  "tool_self_correction",
-								Summary:   fmt.Sprintf("Tool %s interrupted (%s after %s); args=%s", originalName, reason, elapsed.Round(time.Millisecond), tc.Function.Arguments),
+								ID:          fmt.Sprintf("ep-%s-%d", workflowID, time.Now().UnixNano()),
+								SessionID:   input.SessionID,
+								Category:    "tool_self_correction",
+								Sensitivity: string(pc.RequiredLevel),
+								Summary:     fmt.Sprintf("Tool %s interrupted (%s after %s); args=%s", originalName, reason, elapsed.Round(time.Millisecond), tc.Function.Arguments),
 								Outcome:   "watchdog_injected",
 								Metadata: map[string]interface{}{
 									"tool":    originalName,

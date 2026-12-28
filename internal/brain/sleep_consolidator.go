@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/qtopie/domour/ark/spi/cognition"
+	"github.com/qtopie/domour/ark/spi/security"
 )
 
 // SleepConfig configures idle-window / periodic sleep memory consolidation.
@@ -165,14 +166,25 @@ func (s *SleepConsolidator) ConsolidateOnce(ctx context.Context) (int, error) {
 	var b strings.Builder
 	b.WriteString("你是 Domour 睡眠记忆整理引擎。请从以下近期异常/纠偏经历中提炼出简短、可执行的长期经验规则（JSON 数组格式：`[{\"kind\":\"lesson\",\"scope\":\"global\",\"content\":\"...\",\"keywords\":[\"...\"],\"confidence\":0.85}]`，最多 5 条，每条不超过 120 字）：\n\n")
 	epIDs := make([]string, 0, len(episodes))
+	maxSens := security.SensitivityUnknown
 	for _, ep := range episodes {
 		epIDs = append(epIDs, ep.ID)
+		maxSens = security.MaxSensitivityLevel(maxSens, security.NormalizeSensitivity(ep.Sensitivity))
 		b.WriteString(fmt.Sprintf("- [%s] %s (outcome=%s)\n", ep.Category, ep.Summary, ep.Outcome))
 	}
 
 	var items []cognition.DeepMemoryItem
 	if s.reflector != nil {
-		refCtx, cancel := context.WithTimeout(ctx, s.cfg.ReflectionTimeout)
+		refBase := ctx
+		if maxSens != security.SensitivityUnknown {
+			pc, _ := security.PrivacyContextFromContext(refBase)
+			pc.RequiredLevel = security.MaxSensitivityLevel(pc.RequiredLevel, maxSens)
+			if pc.Source == "" {
+				pc.Source = "sleep_consolidator"
+			}
+			refBase = security.WithPrivacyContext(refBase, pc)
+		}
+		refCtx, cancel := context.WithTimeout(refBase, s.cfg.ReflectionTimeout)
 		raw, refErr := s.reflector.Reflect(refCtx, "domour-sleep-consolidate", b.String())
 		cancel()
 		if refErr != nil {
@@ -195,6 +207,10 @@ func (s *SleepConsolidator) ConsolidateOnce(ctx context.Context) (int, error) {
 		}
 		if item.Confidence <= 0 {
 			item.Confidence = 0.75
+		}
+		if maxSens != security.SensitivityUnknown {
+			itemSens := security.NormalizeSensitivity(item.Sensitivity)
+			item.Sensitivity = string(security.MaxSensitivityLevel(itemSens, maxSens))
 		}
 		item.UpdatedAt = now
 		item.SourceIDs = epIDs

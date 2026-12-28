@@ -3,6 +3,8 @@ package session
 import (
 	"context"
 	"time"
+
+	"github.com/qtopie/domour/ark/spi/security"
 )
 
 // Message represents a single message in the conversation history.
@@ -27,14 +29,42 @@ type Session struct {
 	ID               string                   `json:"id"`
 	UserID           string                   `json:"user_id"`
 	Workspace        string                   `json:"workspace,omitempty"`
-	ActiveProvider   string                   `json:"active_provider,omitempty"`
-	ActiveModel      string                   `json:"active_model,omitempty"`
-	MemorySummary    string                   `json:"memory_summary,omitempty"`
+	ActiveProvider     string                   `json:"active_provider,omitempty"`
+	ActiveModel        string                   `json:"active_model,omitempty"`
+	PrivacyLevel       string                   `json:"privacy_level,omitempty"`
+	MaxSensitivitySeen string                   `json:"max_sensitivity_seen,omitempty"`
+	MemorySummary      string                   `json:"memory_summary,omitempty"`
 	CompressedSeqMax int32                    `json:"compressed_seq_max,omitempty"`
 	History          []Message                `json:"history"` // Active conversation history
 	ProviderStats    map[string]*ProviderStat `json:"provider_stats,omitempty"`
 	CreatedAt        time.Time                `json:"created_at"`
 	UpdatedAt        time.Time                `json:"updated_at"`
+}
+
+// EffectiveSensitivity returns max(PrivacyLevel, MaxSensitivitySeen).
+func (s Session) EffectiveSensitivity() security.SensitivityLevel {
+	return security.MaxSensitivityLevel(
+		security.NormalizeSensitivity(s.PrivacyLevel),
+		security.NormalizeSensitivity(s.MaxSensitivitySeen),
+	)
+}
+
+// TaintSensitivity monotonically raises MaxSensitivitySeen when level exceeds the current taint.
+// It never downgrades an existing taint. Returns true iff MaxSensitivitySeen was raised.
+func (s *Session) TaintSensitivity(level security.SensitivityLevel) bool {
+	if s == nil {
+		return false
+	}
+	norm := security.NormalizeSensitivity(string(level))
+	if norm == security.SensitivityUnknown {
+		return false
+	}
+	cur := security.NormalizeSensitivity(s.MaxSensitivitySeen)
+	if norm.Rank() > cur.Rank() {
+		s.MaxSensitivitySeen = string(norm)
+		return true
+	}
+	return false
 }
 
 // SessionStore handles session persistence and conversation history lookup.

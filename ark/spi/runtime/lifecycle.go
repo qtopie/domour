@@ -4,9 +4,11 @@ import "context"
 
 // TurnContext provides metadata and prompt state for the current interaction turn.
 type TurnContext struct {
-	SessionID string            `json:"session_id"`
-	UserQuery string            `json:"user_query"`
-	Meta      map[string]string `json:"meta,omitempty"`
+	SessionID           string            `json:"session_id"`
+	UserQuery           string            `json:"user_query"`
+	RequiredSensitivity string            `json:"required_sensitivity,omitempty"`
+	ModelClearance      string            `json:"model_clearance,omitempty"`
+	Meta                map[string]string `json:"meta,omitempty"`
 }
 
 // PreTurnHook intercepts execution before the main reasoning loop runs.

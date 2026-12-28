@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/qtopie/domour/ark/schema"
+	"github.com/qtopie/domour/ark/spi/security"
 	appconfig "github.com/qtopie/domour/internal/config"
 	"github.com/qtopie/domour/internal/infra/discovery"
 	brainllm "github.com/qtopie/domour/internal/infra/llm"
@@ -310,21 +311,29 @@ func init() {
 
 	RegisterProvider("qodercli", ProviderMetadata{
 		Type:         "cli",
-		Trust:        TrustComplete,
+		Trust:        TrustGeneral,
 		Intelligence: IntelligenceLow,
 	}, defaultLLMFactory)
 
 	RegisterProvider("agy-cli", ProviderMetadata{
 		Type:         "cli",
-		Trust:        TrustComplete,
+		Trust:        TrustGeneral,
 		Intelligence: IntelligenceMedium,
 	}, defaultLLMFactory)
 
 	RegisterProvider("agy-sdk", ProviderMetadata{
 		Type:         "cli",
-		Trust:        TrustComplete,
+		Trust:        TrustGeneral,
 		Intelligence: IntelligenceMedium,
 	}, defaultLLMFactory)
+
+	// Register config-backed privacy clearance resolver for cross-module callers.
+	security.SetClearanceResolver(func(provider, model string) (security.SensitivityLevel, security.Locality, error) {
+		if domourCfg, err := appconfig.LoadDomourConfig(); err == nil {
+			return domourCfg.ResolveProviderClearance(provider, model)
+		}
+		return security.ResolveClearance(provider, model, "", "", "", nil)
+	})
 
 	// Start active health polling loop (heartbeat)
 	StartHeartbeat(context.Background(), 30*time.Second)
@@ -356,6 +365,8 @@ type Client struct {
 	baseURL      string
 	Trust        TrustLevel
 	Intelligence IntelligenceLevel
+	Clearance    security.SensitivityLevel
+	Locality     security.Locality
 	Tags         map[string]string
 	Chat         schema.ChatModel
 }
@@ -365,12 +376,15 @@ func NewTestClient(provider, modelName string, chat schema.ChatModel) *Client {
 	if chat != nil {
 		wrappedChat = &sanitizingChatModel{ChatModel: chat}
 	}
+	clr, loc, _ := security.ResolveClearance(provider, modelName, "", "", "", nil)
 	return &Client{
 		Type:         "api",
 		provider:     provider,
 		model:        modelName,
 		Trust:        TrustGeneral,
 		Intelligence: IntelligenceHigh,
+		Clearance:    clr,
+		Locality:     loc,
 		Chat:         wrappedChat,
 	}
 }
@@ -433,6 +447,18 @@ func New(ctx context.Context, cfg Config) (*Client, error) {
 		tags = entry.Metadata.Tags
 	}
 
+	// Resolve privacy clearance and locality fail-closed.
+	var clearance security.SensitivityLevel
+	var locality security.Locality
+	if domourCfg, cfgErr := appconfig.LoadDomourConfig(); cfgErr == nil {
+		clearance, locality, err = domourCfg.ResolveProviderClearance(cfg.Provider, cfg.Model)
+	} else {
+		clearance, locality, err = security.ResolveClearance(cfg.Provider, cfg.Model, cfg.BaseURL, "", "", nil)
+	}
+	if err != nil {
+		return nil, err
+	}
+
 	return &Client{
 		Type:         cliType,
 		provider:     strings.TrimSpace(cfg.Provider),
@@ -441,6 +467,8 @@ func New(ctx context.Context, cfg Config) (*Client, error) {
 		baseURL:      strings.TrimSpace(cfg.BaseURL),
 		Trust:        trust,
 		Intelligence: intel,
+		Clearance:    clearance,
+		Locality:     locality,
 		Tags:         tags,
 		Chat:         &sanitizingChatModel{ChatModel: client},
 	}, nil
@@ -508,6 +536,20 @@ func (c *Client) Model() string {
 
 func (c *Client) BaseURL() string {
 	return c.baseURL
+}
+
+func (c *Client) ClearanceLevel() security.SensitivityLevel {
+	if c == nil {
+		return security.SensitivityUnknown
+	}
+	return c.Clearance
+}
+
+func (c *Client) LocalityZone() security.Locality {
+	if c == nil {
+		return ""
+	}
+	return c.Locality
 }
 
 // IsLocalInferenceProvider reports whether provider is a local inference

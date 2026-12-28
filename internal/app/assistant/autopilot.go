@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/qtopie/domour/ark/schema"
+	"github.com/qtopie/domour/ark/spi/security"
 	"github.com/qtopie/domour/internal/app/assistant/shared"
 	"github.com/qtopie/domour/internal/cognitor/proxy"
 	"github.com/qtopie/domour/internal/engine"
@@ -31,12 +32,30 @@ func (s *AssistantService) Autopilot(ctx context.Context, req shared.MotorAutopi
 		goal = "Clarify the user goal before running automation."
 	}
 
+	existingPC, _ := security.PrivacyContextFromContext(ctx)
+	effSens := security.MaxSensitivityLevel(existingPC.RequiredLevel, sess.EffectiveSensitivity())
+	if effSens != security.SensitivityUnknown {
+		existingPC.RequiredLevel = effSens
+		if existingPC.Source == "" {
+			existingPC.Source = "autopilot"
+		}
+		ctx = security.WithPrivacyContext(ctx, existingPC)
+	}
+
 	routeDec, provider, model := s.routeAndResolveModel(ctx, sessionID, goal, "autopilot", sess, provider, model)
 
 	// Resolve Brain LLM Client
 	brainClient, err := s.engine.Cognitor().GetClientWithOverride(ctx, "autopilot", provider, model)
 	if err != nil {
 		return shared.MotorAutopilotResponse{}, fmt.Errorf("get brain client: %w", err)
+	}
+	{
+		pc, _ := security.PrivacyContextFromContext(ctx)
+		pc.ModelClearance = brainClient.ClearanceLevel()
+		pc.Provider = brainClient.Provider()
+		pc.Model = brainClient.Model()
+		pc.Locality = brainClient.LocalityZone()
+		ctx = security.WithPrivacyContext(ctx, pc)
 	}
 
 	// Check provider readiness
@@ -130,18 +149,25 @@ func (s *AssistantService) Autopilot(ctx context.Context, req shared.MotorAutopi
 	}
 
 	input := engine.AgentWorkflowInput{
-		SessionID:   sessionID,
-		Workspace:   effectiveWorkspace,
-		Messages:    messages,
-		Provider:    brainClient.Provider(),
-		Model:       brainClient.Model(),
-		StreamFinal: false,
-		Stage:       "autopilot",
-		Reasoning:   autopilotReasoning,
-		Meta:        wfMeta,
+		SessionID:           sessionID,
+		Workspace:           effectiveWorkspace,
+		Messages:            messages,
+		Provider:            brainClient.Provider(),
+		Model:               brainClient.Model(),
+		StreamFinal:         false,
+		Stage:               "autopilot",
+		Reasoning:           autopilotReasoning,
+		RequiredSensitivity: string(effSens),
+		Meta:                wfMeta,
 	}
 
-	_, err = s.orchestrator.StartWorkflow(ctx, workflowID, input)
+	wfCtx := security.WithTaintObserver(ctx, func(lvl security.SensitivityLevel) {
+		taintCtx := context.WithoutCancel(ctx)
+		if curSess, gErr := s.GetSession(taintCtx, sessionID); gErr == nil && curSess.TaintSensitivity(lvl) {
+			_ = s.store.SaveSession(taintCtx, curSess)
+		}
+	})
+	_, err = s.orchestrator.StartWorkflow(wfCtx, workflowID, input)
 	if err != nil {
 		sub.Unsubscribe()
 		return shared.MotorAutopilotResponse{}, fmt.Errorf("start agent workflow: %w", err)

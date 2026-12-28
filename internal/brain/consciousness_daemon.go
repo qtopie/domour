@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/qtopie/domour/ark/spi/cognition"
+	"github.com/qtopie/domour/ark/spi/security"
 )
 
 // BrainReflector executes bounded cognitive reflection on an isolated session.
@@ -301,6 +302,16 @@ func (d *ConsciousnessDaemon) handleAnomaly(ctx context.Context, anomaly cogniti
 
 	refCtx, cancel := context.WithTimeout(ctx, cfg.ReflectionTimeout)
 	defer cancel()
+	if rawSens, ok := anomaly.Details["sensitivity"].(string); ok {
+		if sens := security.NormalizeSensitivity(rawSens); sens != security.SensitivityUnknown {
+			pc, _ := security.PrivacyContextFromContext(refCtx)
+			pc.RequiredLevel = security.MaxSensitivityLevel(pc.RequiredLevel, sens)
+			if pc.Source == "" {
+				pc.Source = "consciousness_daemon"
+			}
+			refCtx = security.WithPrivacyContext(refCtx, pc)
+		}
+	}
 
 	prompt := fmt.Sprintf(
 		"系统自省巡检发现严重异常且快反射未能解决。\n异常ID: %s\n来源: %s\n摘要: %s\n已尝试动作: %s\n"+

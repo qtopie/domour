@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/qtopie/domour/ark/spi/security"
 	"github.com/qtopie/domour/internal/cognitor/proxy"
 	appconfig "github.com/qtopie/domour/internal/config"
 )
@@ -122,6 +123,52 @@ func fallbackCandidates(entry, requestedProvider, requestedModel string, cfg app
 // candidate's failure).
 func resolveWithFallback(ctx context.Context, entry, requestedProvider, requestedModel string, cfg appconfig.DomourConfig, build buildClientFunc, ready readyFunc) (*proxy.Client, error) {
 	candidates := fallbackCandidates(entry, requestedProvider, requestedModel, cfg)
+
+	if pc, hasPrivacy := security.PrivacyContextFromContext(ctx); hasPrivacy && pc.RequiredLevel != "" {
+		reqLevel := pc.RequiredLevel
+		// AC-2: Explicit requested provider below required level fails immediately (no silent fallback).
+		if reqProv := strings.TrimSpace(requestedProvider); reqProv != "" {
+			reqMod := strings.TrimSpace(requestedModel)
+			if reqMod == "" {
+				reqMod = cfg.ProviderModel(reqProv)
+			}
+			clr, loc, err := cfg.ResolveProviderClearance(reqProv, reqMod)
+			if err != nil {
+				return nil, err
+			}
+			if !clr.Allows(reqLevel) {
+				return nil, &security.PrivacyViolationError{
+					RequiredLevel:  reqLevel,
+					Provider:       reqProv,
+					Model:          reqMod,
+					ModelClearance: clr,
+					Locality:       loc,
+					Reason:         "requested model clearance is below required sensitivity",
+					Hint:           fmt.Sprintf("switch to a self-hosted model or a provider tagged >= %s", reqLevel),
+				}
+			}
+		}
+
+		// AC-3: Strictly filter candidates to compliant clearances only (blocks daprMode cloud jump).
+		filtered := make([]fallbackCandidate, 0, len(candidates))
+		for _, cand := range candidates {
+			clr, _, err := cfg.ResolveProviderClearance(cand.provider, cand.model)
+			if err != nil || !clr.Allows(reqLevel) {
+				continue
+			}
+			filtered = append(filtered, cand)
+		}
+		if len(filtered) == 0 {
+			return nil, &security.PrivacyViolationError{
+				RequiredLevel: reqLevel,
+				Provider:      strings.TrimSpace(requestedProvider),
+				Model:         strings.TrimSpace(requestedModel),
+				Reason:        "no configured provider meets required sensitivity clearance",
+				Hint:          fmt.Sprintf("configure a self-hosted model or tag a trusted provider with max_sensitivity >= %s", reqLevel),
+			}
+		}
+		candidates = filtered
+	}
 
 	var primaryErr error
 	for i, cand := range candidates {
