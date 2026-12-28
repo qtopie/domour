@@ -130,4 +130,35 @@ func TestSearchGrepTool(t *testing.T) {
 			t.Fatalf("expected files_only not to include line contents, got: %q", filesRes.Observation)
 		}
 	})
+
+	t.Run("Fixed strings and gitignore", func(t *testing.T) {
+		giDir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(giDir, ".gitignore"), []byte("*.ignored\n"), 0644); err != nil {
+			t.Fatalf("write .gitignore: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(giDir, "keep.go"), []byte("result := foo(bar)[0]\n"), 0644); err != nil {
+			t.Fatalf("write keep.go: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(giDir, "skip.ignored"), []byte("result := foo(bar)[0]\n"), 0644); err != nil {
+			t.Fatalf("write skip.ignored: %v", err)
+		}
+
+		res, err := manager.Execute(context.Background(), Command{
+			Action: "grep_search",
+			Input: map[string]interface{}{
+				"pattern":       "foo(bar)[0]",
+				"dir":           giDir,
+				"fixed_strings": true,
+			},
+		})
+		if err != nil {
+			t.Fatalf("grep_search fixed_strings failed: %v", err)
+		}
+		if !strings.Contains(res.Observation, "keep.go:1: result := foo(bar)[0]") {
+			t.Fatalf("expected literal match in keep.go, got: %q", res.Observation)
+		}
+		if strings.Contains(res.Observation, "skip.ignored") {
+			t.Fatalf("expected skip.ignored to be excluded by .gitignore, got: %q", res.Observation)
+		}
+	})
 }

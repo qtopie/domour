@@ -33,7 +33,7 @@ func truncateSearchLine(s string) string {
 
 // NewSearchGrepTool returns a ToolSpec for the 'grep_search' internal tool.
 func NewSearchGrepTool() ToolSpec {
-	spec := NewInternalTool("grep_search", "Search file contents using sniphunt (regex, case-insensitive, context lines, and files-only supported)", func(ctx context.Context, command Command) (Result, error) {
+	spec := NewInternalTool("grep_search", "Search file contents using sniphunt (regex, fixed-string, case-insensitive, context lines, .gitignore, and files-only supported)", func(ctx context.Context, command Command) (Result, error) {
 		pattern, ok := command.Input["pattern"].(string)
 		if !ok || strings.TrimSpace(pattern) == "" {
 			return Result{}, fmt.Errorf("pattern is required for grep_search")
@@ -58,8 +58,10 @@ func NewSearchGrepTool() ToolSpec {
 		}
 
 		caseInsensitive, _ := command.Input["case_insensitive"].(bool)
+		fixedStrings, _ := command.Input["fixed_strings"].(bool)
 		filesOnly, _ := command.Input["files_only"].(bool)
 		s.CaseInsensitive = caseInsensitive
+		s.FixedStrings = fixedStrings
 		s.FilesOnly = filesOnly
 
 		contextLines := toInt(command.Input["context_lines"])

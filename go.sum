@@ -29,8 +29,8 @@ github.com/masatana/go-textdistance v0.0.0-20191005053614-738b0edac985 h1:Pz8zZj
 github.com/masatana/go-textdistance v0.0.0-20191005053614-738b0edac985/go.mod h1:1nU7rI+iBPtzc9ZKOqeQacD290rA0wcJLu5AtOSBBPw=
 github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2 h1:Jamvg5psRIccs7FGNTlIRMkT8wgtp5eCXdBlqhYGL6U=
 github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
-github.com/qtopie/sniphunt v0.1.2 h1:iwHQYIP+sOafRNgwTAjMZoywioVTWUww8ETk1bhJeWU=
-github.com/qtopie/sniphunt v0.1.2/go.mod h1:sVtjFf8dL68lUv4mO1KrP2SmANGXw+M+gmCFO2noiVM=
+github.com/qtopie/sniphunt v0.2.0 h1:+LFpT04Hptx8yBP3rahHnVElA4zC7vfQ8sHaNFdrYN0=
+github.com/qtopie/sniphunt v0.2.0/go.mod h1:sVtjFf8dL68lUv4mO1KrP2SmANGXw+M+gmCFO2noiVM=
 github.com/rogpeppe/go-internal v1.14.1 h1:UQB4HGPB6osV0SQTLymcB4TgvyWu6ZyliaW0tI/otEQ=
 github.com/rogpeppe/go-internal v1.14.1/go.mod h1:MaRKkUm5W0goXpeCfT7UZI6fk/L7L7so1lCWt35ZSgc=
 github.com/stretchr/testify v1.11.1 h1:7s2iGBzp5EwR7/aIZr8ao5+dra3wiQyKjjFuvgVKu7U=

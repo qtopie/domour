@@ -89,7 +89,7 @@ func GetToolSchema(name string) *schema.ToolInfo {
 	case "grep_search":
 		return &schema.ToolInfo{
 			Name: "grep_search",
-			Desc: "Search file contents using sniphunt (regex, case-insensitive, context lines, and files-only supported)",
+			Desc: "Search file contents using sniphunt (regex, fixed-string, case-insensitive, context lines, .gitignore, and files-only supported)",
 			ParamsOneOf: schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{
 				"pattern": {
 					Type:     schema.String,
@@ -109,6 +109,11 @@ func GetToolSchema(name string) *schema.ToolInfo {
 				"case_insensitive": {
 					Type:     schema.Boolean,
 					Desc:     "Whether to perform case-insensitive matching (default false)",
+					Required: false,
+				},
+				"fixed_strings": {
+					Type:     schema.Boolean,
+					Desc:     "Treat pattern as a fixed literal string rather than a regex (default false)",
 					Required: false,
 				},
 				"files_only": {
