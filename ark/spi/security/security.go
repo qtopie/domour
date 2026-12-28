@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/qtopie/domour/ark/spi/cognition"
 )
@@ -181,6 +182,16 @@ var sensitiveKeyTokens = []string{
 	"auth",
 }
 
+func isSensitiveKey(k string) bool {
+	lower := strings.ToLower(k)
+	for _, tok := range sensitiveKeyTokens {
+		if strings.Contains(lower, tok) {
+			return true
+		}
+	}
+	return false
+}
+
 // RedactArgs clones and stringifies tool arguments while masking sensitive keys.
 func RedactArgs(args map[string]interface{}) map[string]string {
 	if len(args) == 0 {
@@ -188,18 +199,34 @@ func RedactArgs(args map[string]interface{}) map[string]string {
 	}
 	out := make(map[string]string, len(args))
 	for k, v := range args {
-		lower := strings.ToLower(k)
-		isSensitive := false
-		for _, tok := range sensitiveKeyTokens {
-			if strings.Contains(lower, tok) {
-				isSensitive = true
-				break
-			}
-		}
-		if isSensitive {
+		if isSensitiveKey(k) {
 			out[k] = "[REDACTED]"
 		} else {
 			out[k] = fmt.Sprintf("%v", v)
+		}
+	}
+	return out
+}
+
+// RedactArgsForSensitivity masks tool arguments according to the effective sensitivity level.
+// For levels below S2 (or unknown), it behaves identically to RedactArgs.
+// For S2/S3, secret-like keys remain "[REDACTED]" and all other values are replaced with
+// "[REDACTED:<level> len=<rune count>]".
+func RedactArgsForSensitivity(args map[string]interface{}, level SensitivityLevel) map[string]string {
+	norm := NormalizeSensitivity(string(level))
+	if norm != SensitivityS2 && norm != SensitivityS3 {
+		return RedactArgs(args)
+	}
+	if len(args) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(args))
+	for k, v := range args {
+		if isSensitiveKey(k) {
+			out[k] = "[REDACTED]"
+		} else {
+			s := fmt.Sprintf("%v", v)
+			out[k] = fmt.Sprintf("[REDACTED:%s len=%d]", norm, utf8.RuneCountInString(s))
 		}
 	}
 	return out

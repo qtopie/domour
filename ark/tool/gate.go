@@ -101,39 +101,7 @@ func InvokeWithGate(ctx context.Context, req InvokeRequest) (*GateResult, error)
 				reason = fmt.Sprintf("unclassified tool %s blocked in strict privacy mode", req.Name)
 				reqLvl = pc.RequiredLevel
 			}
-			violation := &security.PrivacyViolationError{
-				RequiredLevel:  reqLvl,
-				Provider:       pc.Provider,
-				Model:          pc.Model,
-				ModelClearance: pc.ModelClearance,
-				Locality:       pc.Locality,
-				Reason:         reason,
-				Hint:           "switch to a higher-clearance or self-hosted model",
-			}
-			slog.WarnContext(ctx, "tool blocked by privacy clearance gate",
-				slog.String("tool", req.Name),
-				slog.String("required_level", string(reqLvl)),
-				slog.String("model_clearance", string(pc.ModelClearance)),
-				slog.String("provider", pc.Provider),
-				slog.String("model", pc.Model),
-			)
-			if gate != nil {
-				_ = gate.RecordAudit(ctx, security.AuditEvent{
-					ID:           fmt.Sprintf("audit-%d", time.Now().UnixNano()),
-					Timestamp:    time.Now(),
-					Actor:        actor,
-					UserID:       userID,
-					FamilyID:     familyID,
-					SourceID:     current.SourceID,
-					Action:       req.Name,
-					Sensitivity:  toolSens,
-					RiskLevel:    current.RiskLevel,
-					Decision:     security.DecisionDenied,
-					Summary:      fmt.Sprintf("Privacy clearance denied for tool %s (required=%s, model_clearance=%s)", req.Name, reqLvl, pc.ModelClearance),
-					RedactedArgs: security.RedactArgs(input),
-				})
-			}
-			return &GateResult{Decision: GateDenied, Reason: violation.Error()}, nil
+			return denyForClearance(ctx, gate, current, req, actor, userID, familyID, input, pc, reqLvl, toolSens, reason), nil
 		}
 	}
 
@@ -179,6 +147,16 @@ func InvokeWithGate(ctx context.Context, req InvokeRequest) (*GateResult, error)
 		}
 	}
 
+	// SPEC-PRIVACY-011: Re-check model clearance after authorization resolves effectiveSens
+	// (e.g. calibrated policy rule or dynamic heuristic prediction) so under-cleared models
+	// cannot execute escalated tools or monotonically taint the session.
+	if pc, hasPrivacy := security.PrivacyContextFromContext(ctx); hasPrivacy && pc.ModelClearance != "" {
+		if norm := security.NormalizeSensitivity(string(effectiveSens)); norm != security.SensitivityUnknown && !pc.ModelClearance.Allows(norm) {
+			reason := fmt.Sprintf("tool %s effective sensitivity exceeds active model clearance", req.Name)
+			return denyForClearance(ctx, gate, current, req, actor, userID, familyID, input, pc, norm, norm, reason), nil
+		}
+	}
+
 	out, err := current.Act(ctx, input)
 	if err != nil {
 		return nil, err
@@ -199,9 +177,55 @@ func InvokeWithGate(ctx context.Context, req InvokeRequest) (*GateResult, error)
 			RiskLevel:    effectiveRisk,
 			Decision:     security.DecisionApproved,
 			Summary:      fmt.Sprintf("Agent tool %s executed", req.Name),
-			RedactedArgs: security.RedactArgs(input),
+			RedactedArgs: security.RedactArgsForSensitivity(input, effectiveSens),
 			LeaseID:      leaseID,
 		})
 	}
 	return &GateResult{Decision: GateExecuted, Output: out}, nil
+}
+
+func denyForClearance(
+	ctx context.Context,
+	gate security.SecurityGate,
+	current Tool,
+	req InvokeRequest,
+	actor, userID, familyID string,
+	input map[string]interface{},
+	pc security.PrivacyContext,
+	reqLvl, auditSens security.SensitivityLevel,
+	reason string,
+) *GateResult {
+	violation := &security.PrivacyViolationError{
+		RequiredLevel:  reqLvl,
+		Provider:       pc.Provider,
+		Model:          pc.Model,
+		ModelClearance: pc.ModelClearance,
+		Locality:       pc.Locality,
+		Reason:         reason,
+		Hint:           "switch to a higher-clearance or self-hosted model, or tag the provider max_sensitivity",
+	}
+	slog.WarnContext(ctx, "tool blocked by privacy clearance gate",
+		slog.String("tool", req.Name),
+		slog.String("required_level", string(reqLvl)),
+		slog.String("model_clearance", string(pc.ModelClearance)),
+		slog.String("provider", pc.Provider),
+		slog.String("model", pc.Model),
+	)
+	if gate != nil {
+		_ = gate.RecordAudit(ctx, security.AuditEvent{
+			ID:           fmt.Sprintf("audit-%d", time.Now().UnixNano()),
+			Timestamp:    time.Now(),
+			Actor:        actor,
+			UserID:       userID,
+			FamilyID:     familyID,
+			SourceID:     current.SourceID,
+			Action:       req.Name,
+			Sensitivity:  auditSens,
+			RiskLevel:    current.RiskLevel,
+			Decision:     security.DecisionDenied,
+			Summary:      fmt.Sprintf("Privacy clearance denied for tool %s (required=%s, model_clearance=%s)", req.Name, reqLvl, pc.ModelClearance),
+			RedactedArgs: security.RedactArgsForSensitivity(input, reqLvl),
+		})
+	}
+	return &GateResult{Decision: GateDenied, Reason: violation.Error()}
 }
