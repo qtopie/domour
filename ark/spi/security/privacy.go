@@ -181,7 +181,7 @@ func InferLocality(provider, baseURL string) Locality {
 
 // ResolveClearance computes the effective SensitivityLevel clearance and Locality for a provider/model.
 // Priority: cfgModelClearances[model] > cfgMaxSens > locality default (local/private_lan -> S3, public -> S1).
-// Public models are strictly prevented from being cleared for S3.
+// Users may explicitly configure up to S3 on public providers/models when they trust them.
 func ResolveClearance(provider, model, baseURL, cfgLocality, cfgMaxSens string, cfgModelClearances map[string]string) (SensitivityLevel, Locality, error) {
 	loc := NormalizeLocality(cfgLocality)
 	if loc == "" {
@@ -218,18 +218,6 @@ func ResolveClearance(provider, model, baseURL, cfgLocality, cfgMaxSens string, 
 				return SensitivityUnknown, loc, fmt.Errorf("invalid model_clearances[%q]=%q for provider %q", m, rawOverride, provider)
 			}
 			clearance = norm
-		}
-	}
-
-	if loc == LocalityPublic && clearance == SensitivityS3 {
-		return SensitivityUnknown, loc, &PrivacyViolationError{
-			RequiredLevel:  SensitivityS3,
-			Provider:       provider,
-			Model:          model,
-			ModelClearance: clearance,
-			Locality:       loc,
-			Reason:         "public model cannot be cleared for S3",
-			Hint:           "S3 is restricted to self-hosted local/private_lan models; set max_sensitivity <= S2 for public providers",
 		}
 	}
 

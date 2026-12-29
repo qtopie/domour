@@ -243,7 +243,10 @@ func TestAutopilotPrivacy_RelexInspection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetSession failed: %v", err)
 	}
-	if saved.MaxSensitivitySeen != "S3" {
-		t.Fatalf("expected session MaxSensitivitySeen=S3 persisted by TaintObserver, got %q", saved.MaxSensitivitySeen)
+	if saved.EffectiveSensitivity() != security.SensitivityUnknown {
+		t.Fatalf("expected session EffectiveSensitivity to remain unlocked, got %q", saved.EffectiveSensitivity())
+	}
+	if len(saved.History) == 0 || saved.History[len(saved.History)-1].Sensitivity != "S3" {
+		t.Fatalf("expected last saved assistant message tagged S3, got history=%+v", saved.History)
 	}
 }

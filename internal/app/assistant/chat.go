@@ -93,7 +93,7 @@ func (s *AssistantService) Chat(ctx context.Context, req shared.MotorChatRequest
 		messages := []*schema.Message{
 			schema.SystemMessage(BuildChatSystemPrompt(ctx, toolMgr, userMessage, nil, req.SystemPromptOverride)),
 		}
-		messages = append(messages, llm.HistoryToSchema(sess.History, sess.MemorySummary)...)
+		messages = append(messages, llm.HistoryToSchemaForClearance(sess.History, sess.MemorySummary, brainClient.ClearanceLevel())...)
 		userMsg, err := llm.BuildUserInputMessage(
 			chatPrompt,
 			req.Attachments,
@@ -140,6 +140,8 @@ func (s *AssistantService) Chat(ctx context.Context, req shared.MotorChatRequest
 	// Normal Chat Generation
 	var finalContent string
 	var lastProvider, lastModel string
+	var turnMu sync.Mutex
+	var turnMaxSens security.SensitivityLevel
 
 	for attempt := 0; attempt < bioniccontext.MaxChatContextRefreshRounds; attempt++ {
 		snapshot := bioniccontext.LatestChatInterception(sessionID, req.Seq, nil)
@@ -150,7 +152,7 @@ func (s *AssistantService) Chat(ctx context.Context, req shared.MotorChatRequest
 		messages := []*schema.Message{
 			schema.SystemMessage(sysPrompt),
 		}
-		messages = append(messages, llm.HistoryToSchema(sess.History, sess.MemorySummary)...)
+		messages = append(messages, llm.HistoryToSchemaForClearance(sess.History, sess.MemorySummary, brainClient.ClearanceLevel())...)
 		userMsg, err := llm.BuildUserInputMessage(
 			bioniccontext.ApplyChatInterceptionContext(chatPrompt, snapshot.Interception),
 			req.Attachments,
@@ -213,10 +215,9 @@ func (s *AssistantService) Chat(ctx context.Context, req shared.MotorChatRequest
 		}
 
 		wfCtx := security.WithTaintObserver(ctx, func(lvl security.SensitivityLevel) {
-			taintCtx := context.WithoutCancel(ctx)
-			if curSess, gErr := s.GetSession(taintCtx, sessionID); gErr == nil && curSess.TaintSensitivity(lvl) {
-				_ = s.store.SaveSession(taintCtx, curSess)
-			}
+			turnMu.Lock()
+			turnMaxSens = security.MaxSensitivityLevel(turnMaxSens, lvl)
+			turnMu.Unlock()
 		})
 		_, err = s.orchestrator.StartWorkflow(wfCtx, workflowID, input)
 		if err != nil {
@@ -266,7 +267,10 @@ func (s *AssistantService) Chat(ctx context.Context, req shared.MotorChatRequest
 		return err
 	}
 
-	_ = s.AppendHistoryWithSticky(ctx, sessionID, "assistant", finalContent, lastProvider, lastModel, !isTemporaryRouteDecision(routeDec))
+	turnMu.Lock()
+	msgSens := string(turnMaxSens)
+	turnMu.Unlock()
+	_ = s.AppendHistoryWithSensitivity(ctx, sessionID, "assistant", finalContent, lastProvider, lastModel, !isTemporaryRouteDecision(routeDec), msgSens)
 	return nil
 }
 

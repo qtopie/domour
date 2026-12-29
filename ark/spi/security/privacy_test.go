@@ -114,14 +114,14 @@ func TestResolveClearance_DefaultsOverridesAndPublicS3Guard(t *testing.T) {
 		t.Fatalf("openai/gpt-3.5 got (%q, %q, %v), want (S0, public, nil)", clr, loc, err)
 	}
 
-	// Public S3 is strictly rejected
-	_, _, err = ResolveClearance("openai", "gpt-4o", "https://api.openai.com", "", "S3", nil)
-	if !errors.Is(err, ErrPrivacyClearanceDenied) {
-		t.Fatalf("expected ErrPrivacyClearanceDenied for public S3, got %v", err)
+	// Public models may be explicitly granted S3 ("full permission") by the user
+	clr, loc, err = ResolveClearance("openai", "gpt-4o", "https://api.openai.com", "", "S3", nil)
+	if err != nil || loc != LocalityPublic || clr != SensitivityS3 {
+		t.Fatalf("explicit public S3 got (%q, %q, %v), want (S3, public, nil)", clr, loc, err)
 	}
-	_, _, err = ResolveClearance("openai", "gpt-4o", "https://api.openai.com", "", "", map[string]string{"gpt-4o": "S3"})
-	if !errors.Is(err, ErrPrivacyClearanceDenied) {
-		t.Fatalf("expected ErrPrivacyClearanceDenied for public model S3 override, got %v", err)
+	clr, loc, err = ResolveClearance("deepseek", "deepseek-chat", "https://api.deepseek.com", "", "", map[string]string{"deepseek-chat": "S3"})
+	if err != nil || loc != LocalityPublic || clr != SensitivityS3 {
+		t.Fatalf("explicit public model S3 override got (%q, %q, %v), want (S3, public, nil)", clr, loc, err)
 	}
 
 	// Invalid tag fails closed

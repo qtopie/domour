@@ -9,12 +9,13 @@ import (
 
 // Message represents a single message in the conversation history.
 type Message struct {
-	Role     string `json:"role"` // "user" or "assistant"
-	Content  string `json:"content"`
-	Time     int64  `json:"time"`
-	Seq      int32  `json:"seq,omitempty"`
-	Provider string `json:"provider,omitempty"`
-	Model    string `json:"model,omitempty"`
+	Role        string `json:"role"` // "user" or "assistant"
+	Content     string `json:"content"`
+	Time        int64  `json:"time"`
+	Seq         int32  `json:"seq,omitempty"`
+	Provider    string `json:"provider,omitempty"`
+	Model       string `json:"model,omitempty"`
+	Sensitivity string `json:"sensitivity,omitempty"`
 }
 
 // ProviderStat tracks per-provider usage metrics for a session.
@@ -41,12 +42,11 @@ type Session struct {
 	UpdatedAt        time.Time                `json:"updated_at"`
 }
 
-// EffectiveSensitivity returns max(PrivacyLevel, MaxSensitivitySeen).
+// EffectiveSensitivity returns the user's explicit session PrivacyLevel only.
+// Per-tool / per-data-access sensitivity is enforced dynamically per turn and tagged on individual messages
+// rather than permanently locking the entire session via MaxSensitivitySeen.
 func (s Session) EffectiveSensitivity() security.SensitivityLevel {
-	return security.MaxSensitivityLevel(
-		security.NormalizeSensitivity(s.PrivacyLevel),
-		security.NormalizeSensitivity(s.MaxSensitivitySeen),
-	)
+	return security.NormalizeSensitivity(s.PrivacyLevel)
 }
 
 // TaintSensitivity monotonically raises MaxSensitivitySeen when level exceeds the current taint.

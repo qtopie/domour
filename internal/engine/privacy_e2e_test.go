@@ -125,11 +125,11 @@ func TestBlackholeToDomourPrivacyE2E(t *testing.T) {
 	if diskReads != 1 {
 		t.Fatalf("expected 1 disk read for S3 model, got %d", diskReads)
 	}
-	if sess.EffectiveSensitivity() != security.SensitivityS3 {
-		t.Fatalf("session EffectiveSensitivity = %q, want S3 after reading .relex", sess.EffectiveSensitivity())
+	if sess.MaxSensitivitySeen != "S3" {
+		t.Fatalf("TaintObserver should record S3 for current turn, got MaxSensitivitySeen=%q", sess.MaxSensitivitySeen)
 	}
 
-	// 5. Turn 2 on S3-tainted session: deepseek (S1) and tagged openai/gpt-4o (S2) both rejected
+	// 5. Turn 2 on explicitly S3-locked session: deepseek (S1) and tagged openai/gpt-4o (S2) both rejected
 	t.Setenv("DOMOUR_BRAIN_MODE", "dapr")
 	cfg := appconfig.DomourConfig{
 		DefaultProvider: "deepseek",
@@ -145,7 +145,7 @@ func TestBlackholeToDomourPrivacyE2E(t *testing.T) {
 		},
 	}
 	turn2Ctx := security.WithPrivacyContext(context.Background(), security.PrivacyContext{
-		RequiredLevel: sess.EffectiveSensitivity(),
+		RequiredLevel: security.SensitivityS3,
 		Source:        "session",
 	})
 

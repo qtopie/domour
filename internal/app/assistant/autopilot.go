@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/qtopie/domour/ark/schema"
@@ -105,7 +106,7 @@ func (s *AssistantService) Autopilot(ctx context.Context, req shared.MotorAutopi
 	messages := []*schema.Message{
 		schema.SystemMessage(sysPrompt),
 	}
-	messages = append(messages, llm.HistoryToSchema(sess.History, sess.MemorySummary)...)
+	messages = append(messages, llm.HistoryToSchemaForClearance(sess.History, sess.MemorySummary, brainClient.ClearanceLevel())...)
 	userMsg, err := llm.BuildUserInputMessage(
 		BuildAutopilotPrompt(goal, effectiveWorkspace, req.Constraints, req.MaxSteps),
 		attachments,
@@ -161,11 +162,12 @@ func (s *AssistantService) Autopilot(ctx context.Context, req shared.MotorAutopi
 		Meta:                wfMeta,
 	}
 
+	var turnMu sync.Mutex
+	var turnMaxSens security.SensitivityLevel
 	wfCtx := security.WithTaintObserver(ctx, func(lvl security.SensitivityLevel) {
-		taintCtx := context.WithoutCancel(ctx)
-		if curSess, gErr := s.GetSession(taintCtx, sessionID); gErr == nil && curSess.TaintSensitivity(lvl) {
-			_ = s.store.SaveSession(taintCtx, curSess)
-		}
+		turnMu.Lock()
+		turnMaxSens = security.MaxSensitivityLevel(turnMaxSens, lvl)
+		turnMu.Unlock()
 	})
 	_, err = s.orchestrator.StartWorkflow(wfCtx, workflowID, input)
 	if err != nil {
@@ -207,7 +209,10 @@ func (s *AssistantService) Autopilot(ctx context.Context, req shared.MotorAutopi
 		}, nil
 	}
 
-	_ = s.AppendHistoryWithSticky(ctx, sessionID, "assistant", resp.Content, resp.Provider, resp.Model, !isTemporaryRouteDecision(routeDec))
+	turnMu.Lock()
+	msgSens := string(turnMaxSens)
+	turnMu.Unlock()
+	_ = s.AppendHistoryWithSensitivity(ctx, sessionID, "assistant", resp.Content, resp.Provider, resp.Model, !isTemporaryRouteDecision(routeDec), msgSens)
 
 	policy := s.resolveModePolicy("autopilot")
 	turns := 0

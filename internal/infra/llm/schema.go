@@ -4,10 +4,17 @@ import (
 	"strings"
 
 	"github.com/qtopie/domour/ark/schema"
+	"github.com/qtopie/domour/ark/spi/security"
 	"github.com/qtopie/domour/internal/app/assistant/shared"
 )
 
 func HistoryToSchema(history []shared.Message, memorySummary string) []*schema.Message {
+	return HistoryToSchemaForClearance(history, memorySummary, security.SensitivityUnknown)
+}
+
+// HistoryToSchemaForClearance converts session history into schema messages while skipping
+// any message whose Sensitivity exceeds the target model's clearance.
+func HistoryToSchemaForClearance(history []shared.Message, memorySummary string, clearance security.SensitivityLevel) []*schema.Message {
 	messages := make([]*schema.Message, 0, len(history)+1)
 	if strings.TrimSpace(memorySummary) != "" {
 		messages = append(messages, schema.SystemMessage("[Previous Conversation Background & Memory Summary]:\n"+strings.TrimSpace(memorySummary)))
@@ -16,6 +23,11 @@ func HistoryToSchema(history []shared.Message, memorySummary string) []*schema.M
 		content := strings.TrimSpace(item.Content)
 		if content == "" {
 			continue
+		}
+		if clearance != security.SensitivityUnknown {
+			if msgSens := security.NormalizeSensitivity(item.Sensitivity); msgSens != security.SensitivityUnknown && !clearance.Allows(msgSens) {
+				continue
+			}
 		}
 		switch strings.ToLower(strings.TrimSpace(item.Role)) {
 		case "assistant":

@@ -408,6 +408,10 @@ func (s *AssistantService) AppendHistoryWithMeta(ctx context.Context, sessionID,
 // AppendHistoryWithSticky appends a message to session history and updates ActiveProvider/ActiveModel
 // only when updateSticky is true, preventing temporary dual-pathway splits from polluting session stickiness.
 func (s *AssistantService) AppendHistoryWithSticky(ctx context.Context, sessionID, role, content, provider, model string, updateSticky bool) error {
+	return s.AppendHistoryWithSensitivity(ctx, sessionID, role, content, provider, model, updateSticky, "")
+}
+
+func (s *AssistantService) AppendHistoryWithSensitivity(ctx context.Context, sessionID, role, content, provider, model string, updateSticky bool, sensitivity string) error {
 	if s.store == nil {
 		return nil
 	}
@@ -429,12 +433,13 @@ func (s *AssistantService) AppendHistoryWithSticky(ctx context.Context, sessionI
 	newSeq := maxSeq + 1
 
 	msg := shared.Message{
-		Role:     role,
-		Content:  content,
-		Time:     time.Now().Unix(),
-		Seq:      newSeq,
-		Provider: provider,
-		Model:    model,
+		Role:        role,
+		Content:     content,
+		Time:        time.Now().Unix(),
+		Seq:         newSeq,
+		Provider:    provider,
+		Model:       model,
+		Sensitivity: strings.TrimSpace(sensitivity),
 	}
 
 	sess.History = append(sess.History, msg)
@@ -751,9 +756,13 @@ func (s *AssistantService) compressSessionIfNeeded(ctx context.Context, sess *se
 	promptBuilder.WriteString("2. 重点保留：用户目的、涉及的文件路径、已有的技术选型/结论、核心配置、未完成的待办事项。\n")
 	promptBuilder.WriteString("3. 不要包含任何客套话、解释或 Markdown Fences，只输出最终的纯文本摘要。")
 
-	if effSens := sess.EffectiveSensitivity(); effSens != security.SensitivityUnknown {
+	reqSens := sess.EffectiveSensitivity()
+	for _, msg := range messagesToCompress {
+		reqSens = security.MaxSensitivityLevel(reqSens, security.NormalizeSensitivity(msg.Sensitivity))
+	}
+	if reqSens != security.SensitivityUnknown {
 		pc, _ := security.PrivacyContextFromContext(ctx)
-		pc.RequiredLevel = security.MaxSensitivityLevel(pc.RequiredLevel, effSens)
+		pc.RequiredLevel = security.MaxSensitivityLevel(pc.RequiredLevel, reqSens)
 		if pc.Source == "" {
 			pc.Source = "session_compress"
 		}
